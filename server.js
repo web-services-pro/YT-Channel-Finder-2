@@ -8,29 +8,7 @@ import { ApifyClient } from 'apify-client';
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 
-// Dynamic imports for puppeteer to handle cloud deployment issues
-let puppeteer;
-let StealthPlugin;
-
-try {
-  const puppeteerExtra = await import("puppeteer-extra");
-  const stealthPlugin = await import("puppeteer-extra-plugin-stealth");
-  puppeteer = puppeteerExtra.default;
-  StealthPlugin = stealthPlugin.default;
-  puppeteer.use(StealthPlugin());
-  console.log("✅ Puppeteer loaded successfully");
-} catch (error) {
-  console.warn("⚠️ Puppeteer failed to load:", error.message);
-  // Try fallback to regular puppeteer
-  try {
-    puppeteer = await import("puppeteer");
-    puppeteer = puppeteer.default;
-    console.log("✅ Fallback to regular Puppeteer successful");
-  } catch (fallbackError) {
-    console.error("❌ All Puppeteer options failed:", fallbackError.message);
-    puppeteer = null;
-  }
-}
+const puppeteer = null; // Replaced by lightweight ytInitialData HTTP extractor + Apify
 
 // Environment variables
 const YOUTUBE_API_KEYS = process.env.YOUTUBE_API_KEY 
