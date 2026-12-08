@@ -10,15 +10,12 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "build": "rm -rf ./.cache/puppeteer && npx puppeteer browsers install chrome"
+    "build": "echo 'No build step needed'"
   },
   "dependencies": {
     "express": "^4.19.2",
     "cors": "^2.8.5",
     "body-parser": "^1.20.2",
-    "puppeteer": "^22.7.1",
-    "puppeteer-extra": "^3.3.6",
-    "puppeteer-extra-plugin-stealth": "^2.11.2",
     "json2csv": "^6.0.0-alpha.2",
     "openai": "^4.0.0",
     "apify-client": "^2.9.2",
