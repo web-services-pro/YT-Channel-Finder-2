@@ -298,9 +298,23 @@ ${commentText}`;
     const parsed = JSON.parse(response.choices[0].message.content);
     const seq = Array.isArray(parsed.sequence) ? parsed.sequence : [];
 
-    const resolvedOwner = (parsed.ownerName || "").trim();
-    const resolvedGreeting = (parsed.greetingName || "").trim() || (resolvedOwner || `${channelName} team`);
-    const masterSubject = (parsed.subjectLine || "").trim() || `Question on ${topVideoTitle.slice(0, 30)}`;
+    const clean = (str = "") => String(str)
+      .replace(/[\u2018\u2019\u201A\u201B]/g, "'")   // Smart single quotes / apostrophes -> '
+      .replace(/[\u201C\u201D\u201E\u201F]/g, '"')   // Smart double quotes -> "
+      .replace(/[\u2013\u2014]/g, "-")               // En-dash / Em-dash -> -
+      .replace(/\u2026/g, "...")                     // Ellipsis -> ...
+      .replace(/\u00A0/g, " ")                       // Non-breaking space -> space
+      .trim();
+
+    const cleanedSeq = seq.map(item => ({
+      ...item,
+      title: clean(item.title || ""),
+      body: clean(item.body || "")
+    }));
+
+    const resolvedOwner = clean(parsed.ownerName || "");
+    const resolvedGreeting = clean(parsed.greetingName || "") || (resolvedOwner || `${channelName} team`);
+    const masterSubject = clean(parsed.subjectLine || "") || `Question on ${topVideoTitle.slice(0, 30)}`;
 
     console.log(`👤 Resolved owner for "${channelName}": ${resolvedOwner || "(Faceless Brand -> " + resolvedGreeting + ")"}`);
 
@@ -308,14 +322,14 @@ ${commentText}`;
       ownerName: resolvedOwner,
       greetingName: resolvedGreeting,
       subjectLine: masterSubject,
-      monetizationPotential: parsed.monetizationPotential || (hasProduct ? `Promote ${productContext.name}` : (monetizationPotential || "Digital Products & Paid Community")),
-      sequence: seq,
-      email1Body: seq[0]?.body || "",
-      email2Body: seq[1]?.body || "",
-      email3Body: seq[2]?.body || "",
-      email4Body: seq[3]?.body || "",
-      email5Body: seq[4]?.body || "",
-      email6Body: seq[5]?.body || ""
+      monetizationPotential: clean(parsed.monetizationPotential || (hasProduct ? `Promote ${productContext.name}` : (monetizationPotential || "Digital Products & Paid Community"))),
+      sequence: cleanedSeq,
+      email1Body: cleanedSeq[0]?.body || "",
+      email2Body: cleanedSeq[1]?.body || "",
+      email3Body: cleanedSeq[2]?.body || "",
+      email4Body: cleanedSeq[3]?.body || "",
+      email5Body: cleanedSeq[4]?.body || "",
+      email6Body: cleanedSeq[5]?.body || ""
     };
   } catch (err) {
     console.error("❌ OpenAI sequence generation failed, using fallback sequence:", err.message);
