@@ -400,8 +400,8 @@ function unwrapAndClassifyLinks(rawUrls = []) {
   const linkInBioDomains = ["linktr.ee", "beacons.ai", "stan.store", "bio.link", "lnk.bio", "carrd.co", "bit.ly", "tinyurl.com"];
   const ignoredDomains = [
     "youtube.com", "youtu.be", "ytimg.com", "googleusercontent.com",
-    "google.com", "gstatic.com", "ggpht.com", "googleapis.com",
-    "doubleclick.net", "w3.org", "schema.org"
+    "googlevideo.com", "google.com", "gstatic.com", "ggpht.com",
+    "googleapis.com", "doubleclick.net", "w3.org", "schema.org"
   ];
 
   const seen = new Set();
@@ -1028,12 +1028,19 @@ app.post("/api/extract-email-premium", async (req, res) => {
 
     // Actor requires timeout > 300 seconds in run options
     const run = await client.actor("dataovercoffee/youtube-channel-business-email-scraper").call({
-      channels: [target]
+      channels: [target],
+      verifyEmails: false
     }, { timeout: 600 });
 
     const { items } = await client.dataset(run.defaultDatasetId).listItems();
     const result = items[0] || {};
-    const email = result.email || result.business_email || (Array.isArray(result.emails) ? result.emails[0] : "");
+
+    // Extract email regardless of field name (email, businessEmail, emails[], nested objects)
+    let email = result.email || result.businessEmail || result.business_email || (Array.isArray(result.emails) ? result.emails[0] : "");
+    if (!email && Object.keys(result).length > 0) {
+      const jsonMatch = JSON.stringify(result).match(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/);
+      if (jsonMatch) email = jsonMatch[0];
+    }
 
     console.log(`✅ Premium extraction result for ${target}: ${email || "None found"}`);
     res.json({
