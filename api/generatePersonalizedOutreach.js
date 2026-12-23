@@ -1,5 +1,36 @@
-// generatePersonalizedOutreach.js
+// api/generatePersonalizedOutreach.js
 import OpenAI from "openai";
+
+/**
+ * Dynamic audience-size tone guidance based on subscriber count
+ */
+function getAudienceTierGuidance(subscribers = 0) {
+  const subs = Number(subscribers) || 0;
+  if (subs >= 100000) {
+    return `Large Channel (${subs.toLocaleString()} subs): Keep tone crisp, respectful, and ROI-focused. Assume they or a manager/agent read their inbox—get to the point fast and emphasize scale, zero extra production load, and brand safety.`;
+  }
+  if (subs >= 10000) {
+    return `Mid-Size Sweet Spot (${subs.toLocaleString()} subs): Casual, peer-to-peer, and direct. They usually read their own email and are open to high-value, low-effort revenue streams that serve their viewers.`;
+  }
+  return `Growing Channel (${subs.toLocaleString()} subs): Warm, personal, and collaborative. Emphasize helping them monetize their existing content and grow together with zero upfront cost or friction.`;
+}
+
+/**
+ * Dynamic monetization-status angle based on detected monetization signals
+ */
+function getMonetizationAngle(currentMonetization = "Unknown") {
+  const lower = String(currentMonetization || "").toLowerCase();
+  if (lower.includes("sponsor") || lower.includes("brand")) {
+    return `Already Doing Sponsorships: Acknowledge they work with brands/sponsors. Pitch this as a complementary, non-competing revenue stream (e.g., filling unsold slots or adding passive description/pinned-comment links) that never cannibalizes existing deals.`;
+  }
+  if (lower.includes("course") || lower.includes("coaching") || lower.includes("digital product")) {
+    return `Already Selling Own Offer: Acknowledge their existing offer/product. Position this as a complementary gap-filler that helps their viewers with a problem they don't currently cover—making them look like a hero to their audience.`;
+  }
+  if (lower.includes("affiliate") || lower.includes("merch") || lower.includes("crowdfunding")) {
+    return `Partial Monetization (${currentMonetization}): Position this as a higher-converting, recurring or passive layer on top of what they already do, requiring zero extra filming.`;
+  }
+  return `Not Heavily Monetizing / Unknown: Lead with curiosity about what their viewers ask for most, and frame this as effortless passive income from content they already created (pinned comments, description links, or end screens—no new video required).`;
+}
 
 /**
  * Resolve the channel owner's real first name from 5 sources and generate a
@@ -28,7 +59,7 @@ export async function generatePersonalizedOutreach(channelData) {
   const topVideoTitle = recentVideos.length > 0 ? recentVideos[0].title : "your recent content";
   const hasProduct = !!(productContext && productContext.name && productContext.name.trim().length > 0);
   const isAcquisition = !!(acquisitionContext && acquisitionContext.dealGoal);
-  
+
   if (!apiKey) {
     console.warn("⚠️ No OpenAI API key provided, building structured fallback sequence");
     const fallbackIdentity = detectFallbackOwnerIdentity({
@@ -55,21 +86,24 @@ export async function generatePersonalizedOutreach(channelData) {
 
   const videoDetails = recentVideos
     .slice(0, 5)
-    .map(v => `- Title: "${v.title}"${v.description ? ` | Desc snippet: "${v.description.replace(/\n+/g, ' ').slice(0, 140)}"` : ""}`)
+    .map(v => `- Title: "${v.title}"${v.description ? ` | Desc snippet: "${v.description.replace(/\n+/g, " ").slice(0, 140)}"` : ""}`)
     .join("\n") || "No recent videos available";
 
   const commentText = recentComments
     .slice(0, 20)
-    .map(c => `- "${c.replace(/\n+/g, ' ').slice(0, 160)}"`)
+    .map(c => `- "${c.replace(/\n+/g, " ").slice(0, 160)}"`)
     .join("\n") || "No specific comments mined (infer high-intent audience questions based on video topics).";
 
   const transcriptSnippet = videoTranscript
     ? videoTranscript.replace(/\s+/g, " ").trim().slice(0, 700)
     : "No transcript available";
 
+  const audienceTierGuidance = getAudienceTierGuidance(subscribers);
+  const monetizationAngle = getMonetizationAngle(currentMonetization);
+
   const identityInstructions = `### STEP 1: IDENTIFY THE CHANNEL OWNER'S REAL NAME
 Inspect ALL 5 evidence sources below to determine the real human host/creator's first name:
-1. Channel Title & Handle: Look for embedded names (e.g., "The STRONG Roofer™ w/ Adam Bensman" -> "Adam", "DIY's by Carolina" -> "Carolina", "@johnmcgrath" -> "John").
+1. Channel Title & Handle: Look for embedded names (e.g., "The STRONG Roofer w/ Adam Bensman" -> "Adam", "DIY's by Carolina" -> "Carolina", "@johnmcgrath" -> "John").
 2. Channel About / Description: Look for self-introductions ("Hi, I'm Ben...", "My name is Lauren...", "Hosted by Mike...", or co-hosts like "with Dan and Steve" -> "Dan & Steve").
 3. Video Opening Transcript: Look for verbal intros in the first 60 seconds ("Hey everyone, Sherwood here...", "Welcome back, I'm Sarah...").
 4. Viewer Comments: Look for commenters addressing the creator directly ("Great video Nathan!", "Thanks for sharing this, Gino!").
@@ -78,6 +112,15 @@ Inspect ALL 5 evidence sources below to determine the real human host/creator's 
 Name Output Rules:
 - "ownerName": Return ONLY the human first name (e.g., "Adam", "Sarah") or co-hosts (e.g., "Dan & Steve"). If the channel is a faceless brand, news station, or company with NO identifiable human host, return "".
 - "greetingName": If "ownerName" is found, set "greetingName" equal to "ownerName". If no human host exists (faceless brand), set "greetingName" to "${channelName} team" (e.g., "Toll Brothers team") so greetings read naturally as "Hey ${channelName} team,".`;
+
+  const universalCopyRules = `### UNIVERSAL COPYWRITING & QUALITY GUARDRAILS
+- IMPOSSIBLE TO COPY-PASTE: Every Email 1 must reference specific details from their recent video, comments, or niche terminology so it could never be sent to another creator.
+- HERO & ZERO-WORK FRAMING: Make the creator look like a hero to their subscribers by solving a real audience pain point—and emphasize low/zero extra effort (e.g., pinned comments, description links, end screens, no new video required).
+- AUDIENCE-SIZE TONE: ${audienceTierGuidance}
+- MONETIZATION ANGLE: ${monetizationAngle}
+- BANNED PHRASES: NEVER use "I love your channel", "I hope this email finds you well", "I wanted to reach out today", "synergies", "value proposition", or cheesy gimmick jokes ("fell down a well", "abducted by aliens").
+- EASY-TO-ANSWER QUESTIONS: End every email with ONE simple, low-friction, binary or easy-to-answer question (never make them think hard or answer open-ended essays).
+- STYLE: Use natural contractions ("I'm", "you're", "wouldn't"), short conversational paragraphs, plain ASCII punctuation only (straight quotes ' and ", standard hyphens -), and zero emojis.`;
 
   let systemPrompt = "";
   let userPrompt = "";
@@ -89,40 +132,40 @@ Name Output Rules:
         ? "a 50/50 joint venture / operator partnership (we handle monetization, sponsorships, or growth while they keep ownership)"
         : "either a confidential channel acquisition or a 50/50 joint venture partnership";
 
-    systemPrompt = `You are a private media investor and YouTube channel operator.
+    systemPrompt = `You are a grounded, down-to-earth media operator (NOT a stiff corporate investor or private equity broker).
 First, determine the channel owner's real name. Second, write a respectful, high-trust 6-step cold email sequence exploring ${goalLabel} for "${channelName}".
 
 ${identityInstructions}
 
-### STEP 2: 6-EMAIL THREAD SEQUENCE STRATEGY (SINGLE MASTER SUBJECT LINE)
-Generate ONE master "subjectLine" for Email 1 (all follow-ups stay inside the same thread):
-1. Email 1 (Respectful Compliment & Direct Question — ~50-65 words):
-   - Open with "Hey [greetingName],"
-   - Reference their recent video ("${topVideoTitle}") and compliment the niche authority they've built. Ask plainly whether they have ever considered ${goalLabel}.
-2. Email 2 (Why Their Channel Stood Out — ~55-70 words):
-   - Open with "Hey [greetingName]," Mention their strong niche positioning (${acquisitionContext.niche || "their niche"}) and audience engagement. Briefly explain that we acquire/partner with established YouTube channels and keep the brand's quality intact.
-3. Email 3 (Zero-Pressure Valuation / Structure Offer — ~50-65 words):
-   - Open with "Hey [greetingName]," Offer to share a quick, confidential ballpark valuation or partnership structure with zero obligation.
-4. Email 4 (Flexibility & Smooth Transition — ~45-60 words):
-   - Open with "Hey [greetingName]," Emphasize flexibility (full exit, partial buyout, or hands-off JV where they stay on-camera or step back). Ask if a 10-minute intro call makes sense.
-5. Email 5 (Low-Friction 2-Line Bump — ~25-35 words):
-   - Open with "Hey [greetingName]," Quick check-in asking if exploring a sale or partnership is on their radar this year.
-6. Email 6 (Graceful Close — ~35-45 words):
-   - Open with "Hey [greetingName]," Respectful breakup leaving the door open whenever they're ready in the future.
+${universalCopyRules}
 
-### Copywriting & JSON Rules:
-- Tone: Peer-to-peer investor, calm, confidential, zero hype, no robotic intros.
-- Return ONLY valid JSON with this exact schema:
+### STEP 2: 6-EMAIL THREAD SEQUENCE STRATEGY (SINGLE MASTER SUBJECT LINE)
+Generate ONE master "subjectLine" for Email 1 (short 2-5 words extracted from their channel or recent video; all follow-ups stay inside the same thread):
+1. Email 1 (Specific Observation & Direct Question - ~50-65 words):
+   - Open with "Hey [greetingName],"
+   - Reference their recent video ("${topVideoTitle}") with a specific, genuine observation about the authority they've built in ${acquisitionContext.niche || "their niche"}. Ask plainly whether they've ever considered ${goalLabel}.
+2. Email 2 (Normal Operator Positioning - ~55-70 words):
+   - Open with "Hey [greetingName]," Explain simply that we're a small operator team (not a corporate roll-up) that acquires or partners on established YouTube channels and keeps the audience trust intact. Highlight that they wouldn't have to lift a finger on the business/monetization side.
+3. Email 3 (Owner-First Ballpark Offer - ~50-65 words):
+   - Open with "Hey [greetingName]," Offer to hear what kind of number or partnership setup would actually make sense for them—zero pressure, completely confidential, and happy to work around their goals.
+4. Email 4 (Flexible Structure & Zero-Work JV Option - ~45-60 words):
+   - Open with "Hey [greetingName]," Emphasize flexibility (full exit, partial buyout, or a hands-off 50/50 JV where we monetize their existing library via description links, pinned comments, and offers). Ask if a quick 10-minute chat makes sense.
+5. Email 5 (Low-Friction 2-Line Bump - ~25-35 words):
+   - Open with "Hey [greetingName]," Brief check-in asking if exploring a sale or hands-off partnership is on their radar this year.
+6. Email 6 (Graceful Close - ~35-45 words):
+   - Open with "Hey [greetingName]," Respectful breakup asking if you should close the file for now while leaving the door open down the road.
+
+Return ONLY valid JSON with this exact schema:
 {
   "ownerName": "First name or empty string if brand",
   "greetingName": "First name or '[Channel Name] team'",
   "subjectLine": "Short 2-5 word master thread subject line",
-  "monetizationPotential": "Est. ${acquisitionContext.estMonthlyRevenueRange || 'Monetized'} (${acquisitionContext.dealGoal === 'buy' ? 'Acquisition' : 'JV / Acquisition'})",
+  "monetizationPotential": "Est. ${acquisitionContext.estMonthlyRevenueRange || "Monetized"} (${acquisitionContext.dealGoal === "buy" ? "Acquisition" : "JV / Acquisition"})",
   "sequence": [
     { "step": 1, "title": "Direct Acquisition / JV Inquiry", "body": "..." },
-    { "step": 2, "title": "Why Your Channel Stood Out", "body": "..." },
-    { "step": 3, "title": "Confidential Valuation / Terms", "body": "..." },
-    { "step": 4, "title": "Flexible Deal Structure", "body": "..." },
+    { "step": 2, "title": "Operator Fit & Audience Trust", "body": "..." },
+    { "step": 3, "title": "Confidential Ballpark / Terms", "body": "..." },
+    { "step": 4, "title": "Flexible Exit or Hands-Off JV", "body": "..." },
     { "step": 5, "title": "Low-Friction 2-Line Bump", "body": "..." },
     { "step": 6, "title": "Graceful Close", "body": "..." }
   ]
@@ -157,31 +200,30 @@ ${commentText}`;
     const dealType = productContext.dealType || "Affiliate / Joint Venture Partnership";
     const dealTerms = productContext.commissionOrBudget || "generous revenue share";
 
-    systemPrompt = `You are an elite creator partnerships manager and cold outreach strategist.
-First, determine the channel owner's real name. Second, write a full, high-converting 6-step cold email sequence pitching the creator on partnering to promote "${prodName}" to their audience.
+    systemPrompt = `You are an elite YouTube JV partnership strategist and cold outreach copywriter.
+First, determine the channel owner's real name. Second, write a high-converting 6-step cold email sequence pitching the creator on partnering to promote "${prodName}" to their audience.
 
 ${identityInstructions}
 
-### STEP 2: 6-EMAIL THREAD SEQUENCE STRATEGY (SINGLE MASTER SUBJECT LINE)
-Generate ONE master "subjectLine" for Email 1 (all follow-ups stay inside the same email thread, so follow-up steps only need a "body"):
-1. Email 1 (Personalized Observation & Viewer Pain Point Hook — ~55-75 words):
-   - Open with "Hey [greetingName],"
-   - Reference a specific recent video ("${topVideoTitle}"). Point out a recurring pain point or question from their viewer comments (or inferred buyer struggle) that aligns with why people buy "${prodName}". Ask if they ever partner with relevant tools/products/services that help their viewers solve that exact problem.
-2. Email 2 (Product Fit & Partnership Terms — ~60-80 words):
-   - Open with "Hey [greetingName]," (sent 2 days later in the same thread). Introduce "${prodName}" (${prodDesc}) at ${prodPrice}. Explain why it fits their audience (${prodBuyer}) and share the partnership structure (${dealType} — ${dealTerms}).
-3. Email 3 (Zero-Friction Sample / Walkthrough Offer — ~55-75 words):
-   - Open with "Hey [greetingName]," (sent 3 days later). Offer complimentary access or a quick no-pressure walkthrough of "${prodName}" so they can see how it helps their audience firsthand.
-4. Email 4 (Revenue & Audience Trust Angle — ~50-65 words):
-   - Open with "Hey [greetingName]," Contrast one-off low-CPM ad reads with a high-converting partner offer (${dealTerms}) on a ${prodPrice} solution their viewers actively need. Ask if they'd be open to a brief 5-minute chat.
-5. Email 5 (Low-Friction 2-Line Bump — ~25-35 words):
-   - Open with "Hey [greetingName]," Brief check-in acknowledging their busy schedule. Ask if exploring a partnership around "${prodName}" is on their radar this month.
-6. Email 6 (Permission to Close File / Graceful Breakup — ~40-50 words):
-   - Open with "Hey [greetingName]," Respectful breakup email asking permission to close their file while leaving the door open down the road.
+${universalCopyRules}
 
-### Copywriting & JSON Rules:
-- Plain text feel. NO robotic intros ("I hope this email finds you well") or pushy hype.
-- Natural line breaks between paragraphs.
-- Return ONLY valid JSON with this exact schema:
+### STEP 2: 6-EMAIL THREAD SEQUENCE STRATEGY (SINGLE MASTER SUBJECT LINE)
+Generate ONE master "subjectLine" for Email 1 (short 2-5 words tied to their recent video or audience pain point; all follow-ups stay inside the same thread):
+1. Email 1 (Specific Research & Viewer Pain Point Hook - ~55-75 words):
+   - Open with "Hey [greetingName],"
+   - Reference a specific recent video ("${topVideoTitle}") and point out a tangible pain point or recurring question from their viewer comments (or inferred buyer struggle) using their niche lingo. Do NOT hard-pitch yet—create a curiosity gap and ask one easy binary question about whether they're open to partnered solutions that help their viewers solve that exact problem.
+2. Email 2 (Audience Hero Fit & Zero-Work Terms - ~60-80 words):
+   - Open with "Hey [greetingName]," (sent 2 days later in the same thread). Introduce "${prodName}" (${prodDesc}) at ${prodPrice} as a way to make their subscribers appreciate them even more. Share the deal structure (${dealType} - ${dealTerms}) and emphasize zero extra filming (pinned comments, description links, or end screens on existing videos).
+3. Email 3 (Zero-Friction Sample / Walkthrough Offer - ~55-75 words):
+   - Open with "Hey [greetingName]," (sent 3 days later). Offer complimentary VIP access or a quick 2-minute walkthrough of "${prodName}" so they can verify the quality for their audience firsthand with zero obligation.
+4. Email 4 (Passive Revenue & Audience Trust Angle - ~50-65 words):
+   - Open with "Hey [greetingName]," Contrast one-off low-CPM ad reads with a relevant partner offer (${dealTerms}) on a ${prodPrice} solution their viewers (${prodBuyer}) actively need. Ask if they're open to a quick 5-minute chat.
+5. Email 5 (Low-Friction 2-Line Bump - ~25-35 words):
+   - Open with "Hey [greetingName]," Acknowledge their busy filming schedule. Ask a simple yes/no question on whether exploring a zero-work partnership around "${prodName}" is on their radar this month.
+6. Email 6 (Permission to Close File / Graceful Breakup - ~40-50 words):
+   - Open with "Hey [greetingName]," Respectful breakup asking if you should close the file on this while leaving the door open down the road.
+
+Return ONLY valid JSON with this exact schema:
 {
   "ownerName": "First name or empty string if brand",
   "greetingName": "First name or '[Channel Name] team'",
@@ -189,7 +231,7 @@ Generate ONE master "subjectLine" for Email 1 (all follow-ups stay inside the sa
   "monetizationPotential": "Promote ${prodName} (${dealTerms})",
   "sequence": [
     { "step": 1, "title": "Observation & Viewer Pain Point", "body": "..." },
-    { "step": 2, "title": "Product Fit & Partner Terms", "body": "..." },
+    { "step": 2, "title": "Product Fit & Zero-Work Terms", "body": "..." },
     { "step": 3, "title": "Free Access / Sample Offer", "body": "..." },
     { "step": 4, "title": "Revenue & Conversion Angle", "body": "..." },
     { "step": 5, "title": "Low-Friction 2-Line Bump", "body": "..." },
@@ -218,31 +260,30 @@ ${videoDetails}
 Viewer Comments:
 ${commentText}`;
   } else {
-    systemPrompt = `You are an elite creator partnership director and cold email copywriter.
-First, determine the channel owner's real name. Second, write a full, high-converting 6-step cold email sequence reaching out to partner on monetizing their audience.
+    systemPrompt = `You are an elite YouTube JV partnership director and cold email copywriter.
+First, determine the channel owner's real name. Second, write a high-converting 6-step cold email sequence reaching out to partner on monetizing their audience.
 
 ${identityInstructions}
 
-### STEP 2: 6-EMAIL THREAD SEQUENCE STRATEGY (SINGLE MASTER SUBJECT LINE)
-Generate ONE master "subjectLine" for Email 1 (all follow-ups stay inside the same email thread, so follow-up steps only need a "body"):
-1. Email 1 (Observation & Comment Pain Point Hook — ~50-70 words):
-   - Open with "Hey [greetingName],"
-   - Reference a specific recent video. Point out a recurring question, complaint, or unmet need from viewer comments. Ask if they have an offer addressing this or are strictly focused on video production.
-2. Email 2 (The Monetization Gap — ~50-60 words):
-   - Open with "Hey [greetingName]," (sent 2 days later in the same thread). Note their current setup (${currentMonetization}) vs. their untapped potential (${monetizationPotential || "digital products / community"}). Explain why relying solely on current streams leaves revenue on the table.
-3. Email 3 (The Value Asset Offer — ~60-80 words):
-   - Open with "Hey [greetingName]," (sent 3 days later). Offer a customized 1-page outline/blueprint showing how to structure, price, and launch this asset without feeling salesy. Ask if they want the 1-page PDF.
-4. Email 4 (Social Proof & Volatility Angle — ~45-60 words):
-   - Open with "Hey [greetingName]," Contrast volatile AdSense / sponsor RPMs with the stability of an owned asset that solves their audience's top comment struggle. Ask for a brief 5-minute chat.
-5. Email 5 (Low-Friction 2-Line Bump — ~25-35 words):
-   - Open with "Hey [greetingName]," Brief check-in acknowledging their busy filming/editing schedule. Ask if exploring audience revenue is still on their roadmap this quarter.
-6. Email 6 (Permission to Close File / Graceful Breakup — ~40-50 words):
-   - Open with "Hey [greetingName]," Respectful breakup email asking permission to close their file while leaving the door open down the road.
+${universalCopyRules}
 
-### Copywriting & JSON Rules:
-- Plain text feel. NO marketing jargon, robotic setups ("I hope this email finds you well"), or pushy sales pitches.
-- Natural line breaks between paragraphs.
-- Return ONLY valid JSON with this exact schema:
+### STEP 2: 6-EMAIL THREAD SEQUENCE STRATEGY (SINGLE MASTER SUBJECT LINE)
+Generate ONE master "subjectLine" for Email 1 (short 2-5 words extracted from their recent video or channel; all follow-ups stay inside the same thread):
+1. Email 1 (Specific Research & Comment Pain Point Hook - ~50-70 words):
+   - Open with "Hey [greetingName],"
+   - Reference a specific recent video ("${topVideoTitle}") and a tangible, recurring question or pain point from their viewer comments using their niche lingo. Ask one easy binary question about whether they have an offer addressing that yet or are strictly focused on video production.
+2. Email 2 (The Monetization Gap & Zero-Work Angle - ~50-65 words):
+   - Open with "Hey [greetingName]," (sent 2 days later in the same thread). Tie their current setup (${currentMonetization}) to their untapped potential (${monetizationPotential || "digital products / community"}). Emphasize that we can handle the heavy lifting so they don't have to lift a finger beyond simple links/pinned comments.
+3. Email 3 (The Value Asset Offer - ~60-80 words):
+   - Open with "Hey [greetingName]," (sent 3 days later). Offer a customized 1-page outline showing how to structure, price, and launch this asset so their subscribers appreciate them even more—without feeling salesy. Ask if they want you to send the 1-page breakdown.
+4. Email 4 (Stability & Owned Asset Angle - ~45-60 words):
+   - Open with "Hey [greetingName]," Contrast volatile AdSense / sponsor RPMs with the predictability of an owned or partnered asset that solves their viewers' top comment struggle. Ask for a brief 5-minute chat.
+5. Email 5 (Low-Friction 2-Line Bump - ~25-35 words):
+   - Open with "Hey [greetingName]," Acknowledge their busy filming/editing schedule. Ask a simple yes/no question on whether adding passive audience revenue is on their roadmap this quarter.
+6. Email 6 (Permission to Close File / Graceful Breakup - ~40-50 words):
+   - Open with "Hey [greetingName]," Respectful breakup asking if you should close the file for now while leaving the door open anytime.
+
+Return ONLY valid JSON with this exact schema:
 {
   "ownerName": "First name or empty string if brand",
   "greetingName": "First name or '[Channel Name] team'",
@@ -412,7 +453,7 @@ function detectFallbackOwnerIdentity({
 function generateFallbackSequence(channelName, ownerName, greetingName, topVideoTitle, monetizationPotential, productContext = null) {
   const hasProduct = !!(productContext && productContext.name);
   const opportunity = hasProduct
-    ? `Promote ${productContext.name} (${productContext.commissionOrBudget || 'Partner Split'})`
+    ? `Promote ${productContext.name} (${productContext.commissionOrBudget || "Partner Split"})`
     : (monetizationPotential || "paid project guides & community");
   const masterSubject = `Question on ${topVideoTitle.slice(0, 30)}`;
 
@@ -420,12 +461,12 @@ function generateFallbackSequence(channelName, ownerName, greetingName, topVideo
     {
       step: 1,
       title: "Observation & Viewer Pain Point",
-      body: `Hey ${greetingName},\n\nWatched your recent video on "${topVideoTitle}" and noticed viewers in the comments asking for deeper help with the exact problem our ${productContext.name} solves.\n\nDo you ever partner with relevant ${productContext.category || 'tools'} that directly help your viewers?`
+      body: `Hey ${greetingName},\n\nWatched your recent video on "${topVideoTitle}" and noticed viewers in the comments asking for deeper help with the exact problem our ${productContext.name} solves.\n\nDo you ever partner with relevant ${productContext.category || "tools"} that directly help your viewers?`
     },
     {
       step: 2,
-      title: "Product Fit & Partner Terms",
-      body: `Hey ${greetingName},\n\nFollowing up on my last note. We built ${productContext.name} (${productContext.description || ''}) specifically for ${productContext.buyerPersona || 'your audience'}.\n\nWe're offering creators a ${productContext.dealType || 'partner'} structure (${productContext.commissionOrBudget || '40% commission'}) on a $${productContext.price || '49'} offer. Open to checking it out?`
+      title: "Product Fit & Zero-Work Terms",
+      body: `Hey ${greetingName},\n\nFollowing up on my last note. We built ${productContext.name} (${productContext.description || ""}) specifically for ${productContext.buyerPersona || "your audience"}.\n\nWe're offering creators a ${productContext.dealType || "partner"} structure (${productContext.commissionOrBudget || "40% commission"}) on a $${productContext.price || "49"} offer - no extra video needed, just simple description or pinned-comment links. Open to checking it out?`
     },
     {
       step: 3,
@@ -445,7 +486,7 @@ function generateFallbackSequence(channelName, ownerName, greetingName, topVideo
     {
       step: 6,
       title: "Permission to Close File",
-      body: `Hey ${greetingName},\n\nHaven't heard back, so I assume now isn't the right time—completely understand.\n\nI'll close your file for now. Feel free to reach back out anytime if you'd like to partner!`
+      body: `Hey ${greetingName},\n\nHaven't heard back, so I assume now isn't the right time - completely understand.\n\nI'll close your file for now. Feel free to reach back out anytime if you'd like to partner!`
     }
   ] : [
     {
@@ -476,7 +517,7 @@ function generateFallbackSequence(channelName, ownerName, greetingName, topVideo
     {
       step: 6,
       title: "Permission to Close File",
-      body: `Hey ${greetingName},\n\nHaven't heard back, so I assume this isn't a priority right now—completely understand.\n\nI'll close your file for now. If you ever want to build an owned revenue engine for your audience, feel free to reach back out anytime!`
+      body: `Hey ${greetingName},\n\nHaven't heard back, so I assume this isn't a priority right now - completely understand.\n\nI'll close your file for now. If you ever want to build an owned revenue engine for your audience, feel free to reach back out anytime!`
     }
   ];
 
