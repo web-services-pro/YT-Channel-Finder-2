@@ -647,7 +647,8 @@ app.post("/api/outreach", async (req, res) => {
       monetizationPotential,
       subscribers,
       engagementRate,
-      productContext
+      productContext,
+      acquisitionContext
     } = req.body;
     let comments = Array.isArray(req.body.recentComments) ? req.body.recentComments : [];
     let videoTranscript = "";
@@ -698,6 +699,7 @@ app.post("/api/outreach", async (req, res) => {
       subscribers: subscribers || 0,
       engagementRate: engagementRate || 0,
       productContext: productContext || null,
+      acquisitionContext: acquisitionContext || null,
       openaiApiKey: OPENAI_API_KEY
     });
 
@@ -1283,6 +1285,156 @@ app.post("/api/enrich-websites-bulk", async (req, res) => {
   }
 
   return res.json({ success: true, results: resultsMap });
+});
+
+// --- Helper: Parse ISO 8601 YouTube duration (e.g., PT12M34S) into minutes ---
+function parseIsoDurationToMinutes(iso = "") {
+  const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if (!match) return 0;
+  const hours = parseInt(match[1] || "0", 10);
+  const minutes = parseInt(match[2] || "0", 10);
+  const seconds = parseInt(match[3] || "0", 10);
+  return hours * 60 + minutes + seconds / 60;
+}
+
+// --- Helper: Zero-quota HTML check for live YouTube monetization signals ---
+async function detectLiveMonetizationSignals(videoId) {
+  if (!videoId) return { hasAds: false, hasMemberships: false, hasSuperThanks: false };
+  try {
+    const resp = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cookie": "CONSENT=YES+cb.20210328-17-p0.en+FX+471; SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg"
+      },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!resp.ok) return { hasAds: false, hasMemberships: false, hasSuperThanks: false };
+    const html = await resp.text();
+
+    const hasAds = /"yt_ad","value":"1"|"adPlacements"|"playerAds"/i.test(html);
+    const hasMemberships = /"sponsorButton"|"Join this channel"/i.test(html);
+    const hasSuperThanks = /"superThanks"|"Buy Super Thanks"/i.test(html);
+    return { hasAds, hasMemberships, hasSuperThanks };
+  } catch {
+    return { hasAds: false, hasMemberships: false, hasSuperThanks: false };
+  }
+}
+
+// --- High-CPM Monetization Verification & Monthly Revenue Estimator ---
+app.post("/api/check-monetization-bulk", async (req, res) => {
+  const { channels = [], estimatedRpm = 12 } = req.body;
+  if (!Array.isArray(channels) || channels.length === 0) {
+    return res.json({ success: true, results: {} });
+  }
+
+  const rpm = Math.max(1, parseFloat(estimatedRpm) || 12);
+  const resultsMap = {};
+
+  // 1. Collect all recent video IDs across channels and batch-fetch stats + durations (1 quota unit per 50 videos)
+  const allVideoIds = [];
+  channels.forEach(ch => {
+    (ch.recentVideos || []).slice(0, 5).forEach(v => {
+      if (v.id) allVideoIds.push(v.id);
+    });
+  });
+
+  const videoMetaMap = {};
+  if (allVideoIds.length > 0 && YOUTUBE_API_KEYS.length > 0) {
+    for (let i = 0; i < allVideoIds.length; i += 50) {
+      const chunk = allVideoIds.slice(i, i + 50).join(",");
+      const apiKey = YOUTUBE_API_KEYS[Math.floor(Math.random() * YOUTUBE_API_KEYS.length)];
+      try {
+        const resp = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics&id=${chunk}&key=${apiKey}`);
+        if (resp.ok) {
+          const data = await resp.json();
+          (data.items || []).forEach(item => {
+            videoMetaMap[item.id] = {
+              durationMinutes: parseIsoDurationToMinutes(item.contentDetails?.duration || ""),
+              views: parseInt(item.statistics?.viewCount || "0", 10)
+            };
+          });
+        }
+      } catch (err) {
+        console.warn("⚠️ Video duration/stats batch warning:", err.message);
+      }
+    }
+  }
+
+  // 2. Evaluate each channel in parallel (velocity, avg duration, activity signal, live ad check)
+  await Promise.all(channels.map(async (ch) => {
+    const videos = (ch.recentVideos || []).slice(0, 5);
+    const enrichedVideos = videos.map(v => ({
+      ...v,
+      durationMinutes: videoMetaMap[v.id]?.durationMinutes || 0,
+      views: videoMetaMap[v.id]?.views || 0
+    }));
+
+    const longFormVideos = enrichedVideos.filter(v => v.durationMinutes >= 3);
+    const avgDurationMinutes = enrichedVideos.length > 0
+      ? enrichedVideos.reduce((sum, v) => sum + v.durationMinutes, 0) / enrichedVideos.length
+      : 0;
+
+    // Calculate days since last upload (burnout / acquisition opportunity signal)
+    let daysSinceLastUpload = null;
+    if (enrichedVideos[0]?.publishedAt) {
+      daysSinceLastUpload = Math.max(0, Math.round((Date.now() - new Date(enrichedVideos[0].publishedAt).getTime()) / (1000 * 60 * 60 * 24)));
+    }
+
+    // Estimate 30-day long-form views from recent upload cadence & view velocity
+    const targetVideos = longFormVideos.length > 0 ? longFormVideos : enrichedVideos;
+    const totalRecentViews = targetVideos.reduce((sum, v) => sum + v.views, 0);
+    let spanDays = 30;
+    if (targetVideos.length >= 2) {
+      const newest = new Date(targetVideos[0].publishedAt).getTime();
+      const oldest = new Date(targetVideos[targetVideos.length - 1].publishedAt).getTime();
+      const diffDays = Math.abs(newest - oldest) / (1000 * 60 * 60 * 24);
+      spanDays = Math.max(14, Math.min(180, diffDays || 30));
+    } else if (daysSinceLastUpload !== null) {
+      spanDays = Math.max(14, Math.min(90, daysSinceLastUpload || 30));
+    }
+
+    const estMonthlyViews = Math.round((totalRecentViews / spanDays) * 30);
+    const effectiveRpm = avgDurationMinutes >= 8 ? rpm : rpm * 0.6; // Mid-roll adjustment
+    const estMonthlyRevenueMid = Math.round((estMonthlyViews / 1000) * effectiveRpm);
+    const estMonthlyRevenueLow = Math.round(estMonthlyRevenueMid * 0.7);
+    const estMonthlyRevenueHigh = Math.round(estMonthlyRevenueMid * 1.3);
+
+    // Check live monetization markers on the latest long-form video
+    const probeVideoId = (longFormVideos[0] || enrichedVideos[0])?.id || null;
+    const signals = await detectLiveMonetizationSignals(probeVideoId);
+
+    let monetizationConfidence = "Unverified";
+    if (signals.hasAds || signals.hasMemberships || signals.hasSuperThanks) {
+      monetizationConfidence = "Confirmed";
+    } else if ((ch.subscribers || 0) >= 1000 && estMonthlyViews >= 10000) {
+      monetizationConfidence = "Likely";
+    }
+
+    let activitySignal = "Active";
+    if (daysSinceLastUpload !== null) {
+      if (daysSinceLastUpload >= 90) activitySignal = `Dormant (${daysSinceLastUpload}d — High Acquisition Fit)`;
+      else if (daysSinceLastUpload >= 30) activitySignal = `Slowing (${daysSinceLastUpload}d — Open to JV/Exit)`;
+      else activitySignal = `Active (${daysSinceLastUpload}d ago)`;
+    }
+
+    resultsMap[ch.id] = {
+      monetizationConfidence,
+      hasAds: signals.hasAds,
+      hasMemberships: signals.hasMemberships,
+      avgDurationMinutes: Number(avgDurationMinutes.toFixed(1)),
+      estMonthlyViews,
+      estMonthlyRevenueLow,
+      estMonthlyRevenueMid,
+      estMonthlyRevenueHigh,
+      estMonthlyRevenueRange: `$${estMonthlyRevenueLow.toLocaleString()} - $${estMonthlyRevenueHigh.toLocaleString()}/mo`,
+      daysSinceLastUpload,
+      activitySignal
+    };
+  }));
+
+  console.log(`💰 Verified monetization & estimated monthly revenue for ${Object.keys(resultsMap).length} channel(s)`);
+  res.json({ success: true, results: resultsMap });
 });
 
 // --- Supabase Cross-Device Sync Endpoints ---
