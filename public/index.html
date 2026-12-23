@@ -1166,25 +1166,29 @@
                         badge.style.color = '#22543d';
                     }
 
-                    // 1. Sync Saved Creators (migrate any local-only records up to Supabase, then pull merged list)
-                    if (this.savedCreators.length > 0) {
-                        await fetch('/api/saved-creators', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ creators: this.savedCreators })
-                        });
-                    }
-
+                    // 1. Pull Saved Creators from Supabase FIRST (Supabase is the source of truth)
                     const creatorsResp = await fetch('/api/saved-creators');
                     if (creatorsResp.ok) {
                         const cData = await creatorsResp.json();
                         if (cData.success && Array.isArray(cData.creators)) {
-                            this.savedCreators = cData.creators;
+                            const cloudIds = new Set(cData.creators.map(c => c.id || c.url));
+                            const localOnly = this.savedCreators.filter(c => !cloudIds.has(c.id || c.url));
+
+                            // Only upload creators that exist locally but aren't in Supabase yet
+                            if (localOnly.length > 0) {
+                                await fetch('/api/saved-creators', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ creators: localOnly })
+                                });
+                            }
+
+                            this.savedCreators = [...localOnly, ...cData.creators];
                             localStorage.setItem('yt_saved_creators', JSON.stringify(this.savedCreators));
                             this.updateSavedCountBadge();
                         }
                     }
-
+                    
                     // 2. Sync Saved Product/Service Offers
                     if (this.savedProducts.length > 0) {
                         await fetch('/api/saved-products', {
