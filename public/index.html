@@ -3254,16 +3254,19 @@
                 const link = document.createElement('a');
                 const url = URL.createObjectURL(blob);
 
-                const rawLabel = customPrefix || this.lastSearchNiche || 'youtube_channels';
+                const rawLabel = customPrefix || this.lastSearchNiche || '';
                 const nicheSlug = rawLabel
                     .toLowerCase()
                     .replace(/[^a-z0-9]+/g, '_')
                     .replace(/^_+|_+$/g, '')
-                    .slice(0, 50) || 'youtube_channels';
+                    .slice(0, 50);
                 const dateStr = new Date().toISOString().split('T')[0];
+                const fileName = (nicheSlug && nicheSlug !== 'youtube_channels')
+                    ? `youtube_channels_${nicheSlug}_${dateStr}.csv`
+                    : `youtube_channels_${dateStr}.csv`;
 
                 link.setAttribute('href', url);
-                link.setAttribute('download', `${nicheSlug}_${dateStr}.csv`);
+                link.setAttribute('download', fileName);
                 link.style.visibility = 'hidden';
 
                 document.body.appendChild(link);
