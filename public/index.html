@@ -489,8 +489,27 @@
                         </div>
                         <div class="form-grid" style="margin-bottom: 0;">
                             <div class="form-group">
-                                <label for="acquireNiche">High-CPM Niche (Open-Ended) *</label>
-                                <input type="text" id="acquireNiche" placeholder="e.g., personal finance, real estate investing, B2B SaaS, insurance">
+                                <label for="acquireNicheSelect">High-CPM Niche *</label>
+                                <select id="acquireNicheSelect" onchange="window.finderApp.handleAcquireNicheChange(this.value)">
+                                    <option value="">-- Select a High-CPM Niche --</option>
+                                    <option value="personal finance and investing" data-rpm="18">Personal Finance & Investing (~$18 RPM)</option>
+                                    <option value="real estate investing" data-rpm="16">Real Estate Investing (~$16 RPM)</option>
+                                    <option value="stock market and day trading" data-rpm="20">Stock Market & Trading (~$20 RPM)</option>
+                                    <option value="B2B SaaS and software reviews" data-rpm="18">B2B SaaS & Software Reviews (~$18 RPM)</option>
+                                    <option value="digital marketing and SEO" data-rpm="15">Digital Marketing & SEO (~$15 RPM)</option>
+                                    <option value="make money online and ecommerce" data-rpm="15">Make Money Online & E-commerce (~$15 RPM)</option>
+                                    <option value="credit cards and travel hacking" data-rpm="17">Credit Cards & Travel Hacking (~$17 RPM)</option>
+                                    <option value="insurance and wealth management" data-rpm="22">Insurance & Wealth Management (~$22 RPM)</option>
+                                    <option value="legal advice and law firms" data-rpm="20">Legal Advice & Law (~$20 RPM)</option>
+                                    <option value="AI tools and automation tutorials" data-rpm="14">AI Tools & Automation (~$14 RPM)</option>
+                                    <option value="small business and entrepreneurship" data-rpm="14">Small Business & Entrepreneurship (~$14 RPM)</option>
+                                    <option value="crypto and web3 finance" data-rpm="16">Crypto & DeFi (~$16 RPM)</option>
+                                    <option value="accounting, taxes and bookkeeping" data-rpm="19">Accounting, Taxes & Bookkeeping (~$19 RPM)</option>
+                                    <option value="home improvement and solar energy" data-rpm="12">Home Improvement & Solar (~$12 RPM)</option>
+                                    <option value="cybersecurity and cloud computing" data-rpm="15">Cybersecurity & Cloud Tech (~$15 RPM)</option>
+                                    <option value="__other__">✏️ Other (Type Manually...)</option>
+                                </select>
+                                <input type="text" id="acquireNicheCustom" placeholder="Enter your custom high-CPM niche..." style="display: none; margin-top: 8px;">
                             </div>
                             <div class="form-group">
                                 <label for="minMonthlyRevenue">Min Est. Monthly Revenue ($/mo) *</label>
@@ -1264,6 +1283,26 @@
                 }
             }
 
+            handleAcquireNicheChange(value) {
+                const customInput = document.getElementById('acquireNicheCustom');
+                const selectEl = document.getElementById('acquireNicheSelect');
+                const rpmInput = document.getElementById('estimatedRpm');
+
+                if (customInput) {
+                    customInput.style.display = value === '__other__' ? 'block' : 'none';
+                    if (value === '__other__') customInput.focus();
+                }
+
+                // Auto-fill a realistic default RPM based on the chosen niche
+                if (selectEl && rpmInput && value && value !== '__other__') {
+                    const selectedOption = selectEl.options[selectEl.selectedIndex];
+                    const suggestedRpm = selectedOption?.getAttribute('data-rpm');
+                    if (suggestedRpm) {
+                        rpmInput.value = suggestedRpm;
+                    }
+                }
+            }
+
             refreshSavedProductsDropdown() {
                 const select = document.getElementById('savedProductSelect');
                 if (!select) return;
@@ -1456,7 +1495,13 @@
                     buyerPersona: document.getElementById('productBuyerPersona').value.trim()
                 } : null;
 
-                const acquireNiche = isAcquire ? document.getElementById('acquireNiche').value.trim() : '';
+                let acquireNiche = '';
+                if (isAcquire) {
+                    const selectedVal = document.getElementById('acquireNicheSelect')?.value || '';
+                    acquireNiche = selectedVal === '__other__'
+                        ? (document.getElementById('acquireNicheCustom')?.value.trim() || '')
+                        : selectedVal.trim();
+                }
                 const acquisitionContext = isAcquire ? {
                     niche: acquireNiche,
                     minMonthlyRevenue: parseInt(document.getElementById('minMonthlyRevenue').value) || 1000,
