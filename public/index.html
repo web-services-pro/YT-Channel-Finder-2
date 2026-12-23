@@ -1470,6 +1470,7 @@
                 this.foundChannels = [];
                 this.activeProductContext = formData.productContext;
                 this.activeAcquisitionContext = formData.acquisitionContext;
+                this.lastSearchNiche = formData.niche || formData.productContext?.name || 'youtube_channels';
   
                 document.getElementById('progressSection').style.display = 'block';
                 document.getElementById('resultsSection').style.display = 'none';
@@ -2988,7 +2989,7 @@
                 }
                 const originalList = this.foundChannels;
                 this.foundChannels = this.savedCreators;
-                this.downloadCSV();
+                this.downloadCSV('saved_creators');
                 this.foundChannels = originalList;
             }
 
@@ -3161,7 +3162,7 @@
                 return div.innerHTML;
             }
 
-            downloadCSV() {
+            downloadCSV(customPrefix = null) {
                 if (this.foundChannels.length === 0) {
                     this.showError('No channels to download');
                     return;
@@ -3241,12 +3242,28 @@
                     ].join(','))
                 ].join('\n');
                 
-                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                // Normalize any legacy smart punctuation already stored in Supabase & prepend UTF-8 BOM for Excel
+                const cleanCsvContent = csvContent
+                    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+                    .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+                    .replace(/[\u2013\u2014]/g, '-')
+                    .replace(/\u2026/g, '...')
+                    .replace(/\u00A0/g, ' ');
+
+                const blob = new Blob(['\uFEFF' + cleanCsvContent], { type: 'text/csv;charset=utf-8;' });
                 const link = document.createElement('a');
                 const url = URL.createObjectURL(blob);
 
+                const rawLabel = customPrefix || this.lastSearchNiche || 'youtube_channels';
+                const nicheSlug = rawLabel
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '_')
+                    .replace(/^_+|_+$/g, '')
+                    .slice(0, 50) || 'youtube_channels';
+                const dateStr = new Date().toISOString().split('T')[0];
+
                 link.setAttribute('href', url);
-                link.setAttribute('download', `youtube_channels_${new Date().toISOString().split('T')[0]}.csv`);
+                link.setAttribute('download', `${nicheSlug}_${dateStr}.csv`);
                 link.style.visibility = 'hidden';
 
                 document.body.appendChild(link);
