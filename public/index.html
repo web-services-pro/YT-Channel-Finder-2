@@ -381,6 +381,10 @@
                             style="padding: 10px 22px; border-radius: 10px; border: none; background: transparent; color: #4a5568; font-weight: 600; font-size: 0.9rem; cursor: pointer;">
                             📦 Product / Service Partnership Search
                         </button>
+                        <button type="button" id="modeAcquireBtn" onclick="window.finderApp.setSearchMode('acquire')"
+                            style="padding: 10px 22px; border-radius: 10px; border: none; background: transparent; color: #4a5568; font-weight: 600; font-size: 0.9rem; cursor: pointer;">
+                            💰 Acquire / High-CPM Finder
+                        </button>
                     </div>
                 </div>
 
@@ -473,6 +477,40 @@
                             <div class="form-group">
                                 <label for="productBuyerPersona">Who Buys It (Ideal customer & core pain point) *</label>
                                 <textarea id="productBuyerPersona" placeholder="e.g., First-time homeowners who struggle with expensive contractor bills and want simple DIY maintenance guides."></textarea>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- MODE C: ACQUIRE / HIGH-CPM MONETIZED CHANNEL FINDER -->
+                    <div id="acquireSearchFields" style="display: none; background: white; border: 2px solid #cbd5e0; border-radius: 14px; padding: 24px; margin-bottom: 25px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="margin-bottom: 18px; border-bottom: 1px solid #edf2f7; padding-bottom: 14px;">
+                            <h3 style="margin: 0; color: #2d3748; font-size: 1.15rem;">💰 High-CPM Monetized Channel Finder (Acquire / JV)</h3>
+                            <span style="font-size: 0.85rem; color: #718096;">Verifies live YouTube monetization signals, estimates monthly AdSense revenue from long-form views, and writes confidential acquisition or JV outreach.</span>
+                        </div>
+                        <div class="form-grid" style="margin-bottom: 0;">
+                            <div class="form-group">
+                                <label for="acquireNiche">High-CPM Niche (Open-Ended) *</label>
+                                <input type="text" id="acquireNiche" placeholder="e.g., personal finance, real estate investing, B2B SaaS, insurance">
+                            </div>
+                            <div class="form-group">
+                                <label for="minMonthlyRevenue">Min Est. Monthly Revenue ($/mo) *</label>
+                                <input type="number" id="minMonthlyRevenue" value="1000" min="100" step="100">
+                            </div>
+                            <div class="form-group">
+                                <label for="estimatedRpm">Est. Niche RPM ($ per 1,000 views)</label>
+                                <input type="number" id="estimatedRpm" value="12" min="1" max="100" step="1" title="Typical long-form RPM: $8-15 Tech/DIY, $15-30 Finance/B2B/Legal">
+                            </div>
+                            <div class="form-group">
+                                <label for="minVideoDuration">Min Avg Video Length (Minutes)</label>
+                                <input type="number" id="minVideoDuration" value="8" min="0" max="60" step="1" title="8+ minutes unlocks mid-roll ads for higher RPM">
+                            </div>
+                            <div class="form-group">
+                                <label for="acquireDealGoal">Outreach Goal</label>
+                                <select id="acquireDealGoal">
+                                    <option value="both">Open to Either (Buy Channel or 50/50 JV)</option>
+                                    <option value="buy">Buy Channel Outright (Acquisition)</option>
+                                    <option value="jv">Joint Venture / Operator Partnership</option>
+                                </select>
                             </div>
                         </div>
                     </div>
@@ -1196,31 +1234,32 @@
                 this.searchMode = mode;
                 const generalFields = document.getElementById('generalSearchFields');
                 const productFields = document.getElementById('productSearchFields');
-                const modeGeneralBtn = document.getElementById('modeGeneralBtn');
-                const modeProductBtn = document.getElementById('modeProductBtn');
+                const acquireFields = document.getElementById('acquireSearchFields');
+                const buttons = {
+                    general: document.getElementById('modeGeneralBtn'),
+                    product: document.getElementById('modeProductBtn'),
+                    acquire: document.getElementById('modeAcquireBtn')
+                };
                 const searchBtn = document.getElementById('searchBtn');
 
+                generalFields.style.display = mode === 'general' ? 'grid' : 'none';
+                productFields.style.display = mode === 'product' ? 'block' : 'none';
+                if (acquireFields) acquireFields.style.display = mode === 'acquire' ? 'block' : 'none';
+
+                Object.entries(buttons).forEach(([key, btn]) => {
+                    if (!btn) return;
+                    const active = key === mode;
+                    btn.style.background = active ? 'white' : 'transparent';
+                    btn.style.color = active ? '#2d3748' : '#4a5568';
+                    btn.style.fontWeight = active ? '700' : '600';
+                    btn.style.boxShadow = active ? '0 2px 6px rgba(0,0,0,0.08)' : 'none';
+                });
+
                 if (mode === 'product') {
-                    generalFields.style.display = 'none';
-                    productFields.style.display = 'block';
-                    modeProductBtn.style.background = 'white';
-                    modeProductBtn.style.color = '#2d3748';
-                    modeProductBtn.style.fontWeight = '700';
-                    modeProductBtn.style.boxShadow = '0 2px 6px rgba(0,0,0,0.08)';
-                    modeGeneralBtn.style.background = 'transparent';
-                    modeGeneralBtn.style.color = '#4a5568';
-                    modeGeneralBtn.style.boxShadow = 'none';
                     searchBtn.textContent = '🚀 Find Creators For My Product / Service';
+                } else if (mode === 'acquire') {
+                    searchBtn.textContent = '💰 Find Monetized High-CPM Channels';
                 } else {
-                    productFields.style.display = 'none';
-                    generalFields.style.display = 'grid';
-                    modeGeneralBtn.style.background = 'white';
-                    modeGeneralBtn.style.color = '#2d3748';
-                    modeGeneralBtn.style.fontWeight = '700';
-                    modeGeneralBtn.style.boxShadow = '0 2px 6px rgba(0,0,0,0.08)';
-                    modeProductBtn.style.background = 'transparent';
-                    modeProductBtn.style.color = '#4a5568';
-                    modeProductBtn.style.boxShadow = 'none';
                     searchBtn.textContent = '🚀 Start Channel Discovery';
                 }
             }
@@ -1370,6 +1409,11 @@
                         this.showError('Please describe what your product/service is or who buys it.');
                         return;
                     }
+                } else if (formData.searchMode === 'acquire') {
+                    if (!formData.niche) {
+                        this.showError('Please enter a High-CPM Niche to search.');
+                        return;
+                    }
                 } else {
                     if (!formData.niche) {
                         this.showError('Please enter a Niche to search.');
@@ -1382,6 +1426,7 @@
                 this.searchId = Date.now().toString();
                 this.foundChannels = [];
                 this.activeProductContext = formData.productContext;
+                this.activeAcquisitionContext = formData.acquisitionContext;
   
                 document.getElementById('progressSection').style.display = 'block';
                 document.getElementById('resultsSection').style.display = 'none';
@@ -1399,6 +1444,7 @@
             
             getFormData() {
                 const isProduct = this.searchMode === 'product';
+                const isAcquire = this.searchMode === 'acquire';
                 const productContext = isProduct ? {
                     name: document.getElementById('productName').value.trim(),
                     category: document.getElementById('productCategory').value,
@@ -1410,16 +1456,26 @@
                     buyerPersona: document.getElementById('productBuyerPersona').value.trim()
                 } : null;
 
+                const acquireNiche = isAcquire ? document.getElementById('acquireNiche').value.trim() : '';
+                const acquisitionContext = isAcquire ? {
+                    niche: acquireNiche,
+                    minMonthlyRevenue: parseInt(document.getElementById('minMonthlyRevenue').value) || 1000,
+                    estimatedRpm: parseFloat(document.getElementById('estimatedRpm').value) || 12,
+                    minVideoDuration: parseFloat(document.getElementById('minVideoDuration').value) || 8,
+                    dealGoal: document.getElementById('acquireDealGoal').value || 'both'
+                } : null;
+
                 return {
                     searchMode: this.searchMode,
                     productContext,
+                    acquisitionContext,
                     niche: isProduct
                         ? (productContext.targetNiches || productContext.name)
-                        : document.getElementById('niche').value.trim(),
+                        : (isAcquire ? acquireNiche : document.getElementById('niche').value.trim()),
                     targetAudience: isProduct
                         ? productContext.buyerPersona
-                        : document.getElementById('targetAudience').value.trim(),
-                    minSubscribers: parseInt(document.getElementById('minSubscribers').value) || 25000,
+                        : (isAcquire ? `Monetized long-form YouTube creators in ${acquireNiche}` : document.getElementById('targetAudience').value.trim()),
+                    minSubscribers: parseInt(document.getElementById('minSubscribers').value) || (isAcquire ? 5000 : 25000),
                     maxSubscribers: parseInt(document.getElementById('maxSubscribers').value) || 1000000,
                     minEngagement: parseFloat(document.getElementById('minEngagement').value) || 2,
                     channelCount: parseInt(document.getElementById('channelCount').value) || 25
@@ -1449,9 +1505,15 @@
                 const targetPoolSize = Math.min(formData.channelCount + 15, contactChannels.length);
                 const prioritizedCandidates = contactChannels.slice(0, targetPoolSize);
 
-                // Step 6: Fetch recent videos & analyze monetization first (60-70%)
+                // Step 6: Fetch recent videos & analyze monetization first (60-68%)
                 this.updateProgress(60, 'Fetching recent videos & analyzing monetization...');
-                const channelsWithVideos = await this.getRecentVideos(prioritizedCandidates);
+                let channelsWithVideos = await this.getRecentVideos(prioritizedCandidates);
+
+                // Step 6B (Acquire Mode Only): Verify live ads & filter by Est. Monthly Revenue ($X/mo)
+                if (formData.searchMode === 'acquire' && formData.acquisitionContext) {
+                    this.updateProgress(66, `Verifying monetization & filtering channels > $${formData.acquisitionContext.minMonthlyRevenue}/mo...`);
+                    channelsWithVideos = await this.verifyMonetizationAndRevenue(channelsWithVideos, formData.acquisitionContext);
+                }
     
                 // Step 7: Analyze audience / buyer match with AI BEFORE generating outreach (70-78%)
                 this.updateProgress(70, 'Filtering out non-relevant channels with AI...');
@@ -1460,9 +1522,11 @@
                 // Select final requested channel count of truly relevant creators
                 let finalChannels = matchedChannels.slice(0, formData.channelCount);
 
-                // Tag each channel with the active product context if in Product mode
+                // Tag each channel with the active context
                 finalChannels.forEach(ch => {
-                    ch.promotedProduct = formData.productContext ? formData.productContext.name : 'General Outreach';
+                    ch.promotedProduct = formData.productContext
+                        ? formData.productContext.name
+                        : (formData.acquisitionContext ? `Acquire/JV (${formData.acquisitionContext.niche})` : 'General Outreach');
                     ch.productContext = formData.productContext || null;
                 });
 
@@ -1494,6 +1558,58 @@
                 }, 500);
             }
 
+            async verifyMonetizationAndRevenue(channels, acquisitionContext) {
+                if (!channels || channels.length === 0) return [];
+                try {
+                    const resp = await fetch('/api/check-monetization-bulk', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            estimatedRpm: acquisitionContext.estimatedRpm,
+                            channels: channels.map(c => ({
+                                id: c.id,
+                                name: c.name,
+                                subscribers: c.subscribers,
+                                recentVideos: (c.recentVideos || []).slice(0, 5).map(v => ({ id: v.id, publishedAt: v.publishedAt }))
+                            }))
+                        })
+                    });
+                    if (!resp.ok) return channels;
+                    const data = await resp.json();
+                    if (!data.success || !data.results) return channels;
+
+                    const enriched = channels.map(ch => {
+                        const m = data.results[ch.id];
+                        if (!m) return ch;
+                        return {
+                            ...ch,
+                            monetizationConfidence: m.monetizationConfidence,
+                            estMonthlyRevenueLow: m.estMonthlyRevenueLow,
+                            estMonthlyRevenueMid: m.estMonthlyRevenueMid,
+                            estMonthlyRevenueHigh: m.estMonthlyRevenueHigh,
+                            estMonthlyRevenueRange: m.estMonthlyRevenueRange,
+                            avgDurationMinutes: m.avgDurationMinutes,
+                            activitySignal: m.activitySignal,
+                            monetization: `${m.monetizationConfidence} (${m.estMonthlyRevenueRange}) | ${m.activitySignal}${ch.monetization && ch.monetization !== 'Unknown' ? ' | ' + ch.monetization : ''}`
+                        };
+                    });
+
+                    // Prioritize channels meeting both minMonthlyRevenue and minVideoDuration
+                    const qualifying = enriched
+                        .filter(c => (c.estMonthlyRevenueHigh || 0) >= acquisitionContext.minMonthlyRevenue && (c.avgDurationMinutes || 0) >= acquisitionContext.minVideoDuration)
+                        .sort((a, b) => (b.estMonthlyRevenueMid || 0) - (a.estMonthlyRevenueMid || 0));
+
+                    const fallback = enriched
+                        .filter(c => !qualifying.includes(c))
+                        .sort((a, b) => (b.estMonthlyRevenueMid || 0) - (a.estMonthlyRevenueMid || 0));
+
+                    return qualifying.length >= 5 ? qualifying : [...qualifying, ...fallback];
+                } catch (err) {
+                    console.warn('⚠️ Monetization verification warning:', err.message);
+                    return channels;
+                }
+            }
+            
             async generateSearchQueries(niche, targetAudience, productContext = null) {
                 try {
                     const response = await fetch('/api/generate-queries', {
@@ -2275,7 +2391,12 @@
                             monetizationPotential: channel.monetizationPotential || "",
                             subscribers: channel.subscribers || 0,
                             engagementRate: parseFloat((channel.engagementRate || 0).toFixed(2)),
-                            productContext: this.activeProductContext || null
+                            productContext: this.activeProductContext || null,
+                            acquisitionContext: this.activeAcquisitionContext ? {
+                                ...this.activeAcquisitionContext,
+                                estMonthlyRevenueRange: channel.estMonthlyRevenueRange || '',
+                                activitySignal: channel.activitySignal || ''
+                            } : null
                         })
                     });
 
