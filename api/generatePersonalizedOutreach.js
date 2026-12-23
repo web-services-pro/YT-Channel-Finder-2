@@ -20,13 +20,15 @@ export async function generatePersonalizedOutreach(channelData) {
     subscribers = 0,
     engagementRate = 0,
     productContext = null,
+    acquisitionContext = null,
     openaiApiKey
   } = channelData;
 
   const apiKey = openaiApiKey || process.env.OPENAI_API_KEY;
   const topVideoTitle = recentVideos.length > 0 ? recentVideos[0].title : "your recent content";
   const hasProduct = !!(productContext && productContext.name && productContext.name.trim().length > 0);
-
+  const isAcquisition = !!(acquisitionContext && acquisitionContext.dealGoal);
+  
   if (!apiKey) {
     console.warn("⚠️ No OpenAI API key provided, building structured fallback sequence");
     const fallbackIdentity = detectFallbackOwnerIdentity({
@@ -80,7 +82,73 @@ Name Output Rules:
   let systemPrompt = "";
   let userPrompt = "";
 
-  if (hasProduct) {
+  if (isAcquisition) {
+    const goalLabel = acquisitionContext.dealGoal === "buy"
+      ? "a confidential channel acquisition (buying the channel outright)"
+      : acquisitionContext.dealGoal === "jv"
+        ? "a 50/50 joint venture / operator partnership (we handle monetization, sponsorships, or growth while they keep ownership)"
+        : "either a confidential channel acquisition or a 50/50 joint venture partnership";
+
+    systemPrompt = `You are a private media investor and YouTube channel operator.
+First, determine the channel owner's real name. Second, write a respectful, high-trust 6-step cold email sequence exploring ${goalLabel} for "${channelName}".
+
+${identityInstructions}
+
+### STEP 2: 6-EMAIL THREAD SEQUENCE STRATEGY (SINGLE MASTER SUBJECT LINE)
+Generate ONE master "subjectLine" for Email 1 (all follow-ups stay inside the same thread):
+1. Email 1 (Respectful Compliment & Direct Question — ~50-65 words):
+   - Open with "Hey [greetingName],"
+   - Reference their recent video ("${topVideoTitle}") and compliment the niche authority they've built. Ask plainly whether they have ever considered ${goalLabel}.
+2. Email 2 (Why Their Channel Stood Out — ~55-70 words):
+   - Open with "Hey [greetingName]," Mention their strong niche positioning (${acquisitionContext.niche || "their niche"}) and audience engagement. Briefly explain that we acquire/partner with established YouTube channels and keep the brand's quality intact.
+3. Email 3 (Zero-Pressure Valuation / Structure Offer — ~50-65 words):
+   - Open with "Hey [greetingName]," Offer to share a quick, confidential ballpark valuation or partnership structure with zero obligation.
+4. Email 4 (Flexibility & Smooth Transition — ~45-60 words):
+   - Open with "Hey [greetingName]," Emphasize flexibility (full exit, partial buyout, or hands-off JV where they stay on-camera or step back). Ask if a 10-minute intro call makes sense.
+5. Email 5 (Low-Friction 2-Line Bump — ~25-35 words):
+   - Open with "Hey [greetingName]," Quick check-in asking if exploring a sale or partnership is on their radar this year.
+6. Email 6 (Graceful Close — ~35-45 words):
+   - Open with "Hey [greetingName]," Respectful breakup leaving the door open whenever they're ready in the future.
+
+### Copywriting & JSON Rules:
+- Tone: Peer-to-peer investor, calm, confidential, zero hype, no robotic intros.
+- Return ONLY valid JSON with this exact schema:
+{
+  "ownerName": "First name or empty string if brand",
+  "greetingName": "First name or '[Channel Name] team'",
+  "subjectLine": "Short 2-5 word master thread subject line",
+  "monetizationPotential": "Est. ${acquisitionContext.estMonthlyRevenueRange || 'Monetized'} (${acquisitionContext.dealGoal === 'buy' ? 'Acquisition' : 'JV / Acquisition'})",
+  "sequence": [
+    { "step": 1, "title": "Direct Acquisition / JV Inquiry", "body": "..." },
+    { "step": 2, "title": "Why Your Channel Stood Out", "body": "..." },
+    { "step": 3, "title": "Confidential Valuation / Terms", "body": "..." },
+    { "step": 4, "title": "Flexible Deal Structure", "body": "..." },
+    { "step": 5, "title": "Low-Friction 2-Line Bump", "body": "..." },
+    { "step": 6, "title": "Graceful Close", "body": "..." }
+  ]
+}`;
+
+    userPrompt = `Target Channel Evidence:
+Channel Name: ${channelName}
+Channel Handle: ${channelHandle || "N/A"}
+Contact Email: ${contactEmail || "N/A"}
+Subscribers: ${subscribers}
+Engagement Rate: ${engagementRate}%
+Estimated Monthly AdSense Range: ${acquisitionContext.estMonthlyRevenueRange || "N/A"}
+Activity Signal: ${acquisitionContext.activitySignal || "Active"}
+
+Channel About / Description:
+${description || "N/A"}
+
+Latest Video Opening Transcript (First ~60s):
+${transcriptSnippet}
+
+Recent Videos:
+${videoDetails}
+
+Viewer Comments:
+${commentText}`;
+  } else if (hasProduct) {
     const prodName = productContext.name.trim();
     const prodCategory = productContext.category || "Digital Product / Service";
     const prodDesc = productContext.description || "A specialized solution for their audience";
