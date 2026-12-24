@@ -400,8 +400,10 @@ function unwrapAndClassifyLinks(rawUrls = []) {
   const linkInBioDomains = ["linktr.ee", "beacons.ai", "stan.store", "bio.link", "lnk.bio", "carrd.co", "bit.ly", "tinyurl.com"];
   const ignoredDomains = [
     "youtube.com", "youtu.be", "ytimg.com", "googleusercontent.com",
-    "googlevideo.com", "google.com", "gstatic.com", "ggpht.com",
-    "googleapis.com", "doubleclick.net", "w3.org", "schema.org"
+    "googlevideo.com", "google.com", "gstatic.com", "ggpht.com", "googleapis.com",
+    "doubleclick.net", "w3.org", "schema.org",
+    "amazon.com", "amzn.to", "amzn.com", "a.co",
+    "homedepot.com", "lowes.com", "walmart.com", "target.com", "ebay.com", "bestbuy.com"
   ];
 
   const seen = new Set();
@@ -1107,7 +1109,7 @@ app.post("/api/channel-lookalikes", async (req, res) => {
 // --- Helper: Extract emails, socials, and direct /contact page URL from raw HTML ---
 function parseWebsiteHtmlForContacts(html, baseUrl) {
   const emailRegex = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
-  const ignoredEmailPatterns = /\.(?:png|jpg|jpeg|gif|svg|webp|css|js)$|example\.com|sentry\.io|wixpress\.com|wordpress\.com|domain\.com/i;
+  const ignoredEmailPatterns = /\.(?:png|jpg|jpeg|gif|svg|webp|css|js)$|example\.com|sentry\.io|wixpress\.com|wordpress\.com|domain\.com|amazon\.com|google\.com|youtube\.com|facebook\.com|instagram\.com|twitter\.com|tiktok\.com|cloudflare\.com|noreply@|no-reply@|donotreply@/i;
 
   const emails = [...new Set(
     (html.match(emailRegex) || [])
@@ -1172,9 +1174,11 @@ app.post("/api/enrich-websites-bulk", async (req, res) => {
   const unresolvedForApify = [];
 
   // Layer 1: Fast direct HTTP fetch of homepage + internal /contact page (0 Apify credits)
+  const blockedCrawlHosts = /(?:amazon\.com|amzn\.to|amzn\.com|a\.co|homedepot\.com|lowes\.com|walmart\.com|target\.com|ebay\.com|bestbuy\.com|youtube\.com|youtu\.be)/i;
+
   await Promise.all(targets.map(async (target) => {
     const { channelUrl, websiteUrl, needsEmail } = target;
-    if (!channelUrl || !websiteUrl) return;
+    if (!channelUrl || !websiteUrl || blockedCrawlHosts.test(websiteUrl)) return;
 
     const entry = {
       emails: [],
