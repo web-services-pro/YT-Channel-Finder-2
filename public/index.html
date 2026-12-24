@@ -539,8 +539,8 @@
                         <div class="form-group">
                             <label>Subscriber Count Range</label>
                             <div class="range-group">
-                                <input type="number" id="minSubscribers" placeholder="Min (25,000)" value="25000">
-                                <input type="number" id="maxSubscribers" placeholder="Max (1,000,000)" value="1000000">
+                                <input type="number" id="minSubscribers" placeholder="Min (5,000)" value="5000">
+                                <input type="number" id="maxSubscribers" placeholder="Max (500,000)" value="500000">
                             </div>
                         </div>
                         
@@ -1525,8 +1525,8 @@
                     targetAudience: isProduct
                         ? productContext.buyerPersona
                         : (isAcquire ? `Monetized long-form YouTube creators in ${acquireNiche}` : document.getElementById('targetAudience').value.trim()),
-                    minSubscribers: parseInt(document.getElementById('minSubscribers').value) || (isAcquire ? 5000 : 25000),
-                    maxSubscribers: parseInt(document.getElementById('maxSubscribers').value) || 1000000,
+                    minSubscribers: parseInt(document.getElementById('minSubscribers').value) || (isAcquire ? 5000 : 5000),
+                    maxSubscribers: parseInt(document.getElementById('maxSubscribers').value) || 500000,
                     minEngagement: parseFloat(document.getElementById('minEngagement').value) || 2,
                     channelCount: parseInt(document.getElementById('channelCount').value) || 25
                 };
