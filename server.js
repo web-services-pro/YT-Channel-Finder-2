@@ -1022,17 +1022,17 @@ app.post("/api/extract-email-premium", async (req, res) => {
     return res.status(400).json({ error: "Missing channelUrl or channelId" });
   }
 
-  const token = getNextApifyToken();
-  if (!token) {
+  if (APIFY_API_TOKENS.length === 0) {
     return res.status(503).json({ error: "No Apify tokens available", success: false });
   }
 
-  const maxAttempts = Math.max(1, APIFY_API_TOKENS.length);
+  const maxAttempts = APIFY_API_TOKENS.length;
   let lastError = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const token = getNextApifyToken();
     try {
-      const client = getApifyClient();
+      const client = new ApifyClient({ token });
       // Actor requires timeout > 300 seconds in run options
       const run = await client.actor("dataovercoffee/youtube-channel-business-email-scraper").call({
         channels: [target],
