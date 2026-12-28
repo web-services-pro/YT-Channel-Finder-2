@@ -1687,7 +1687,11 @@ app.post("/api/scan-dead-links", async (req, res) => {
         engagementRate,
         audienceMatch: hit.deadLink.isExpired ? "Very High" : "High",
         audienceMatchReason: `${hit.deadLink.statusLabel}: ${hit.deadLink.rootDomain} | ${trafficNote}`,
+        fitReason: `${hit.deadLink.statusLabel}: ${hit.deadLink.rootDomain} | ${trafficNote}`,
         monetization: `${hit.deadLink.isExpired ? "🔴 Expired Domain" : "🟠 Broken Link"}: ${hit.deadLink.url} | ${trafficNote}`,
+        recentVideoTitle: hit.videoTitle,
+        recentVideoUrl: hit.videoUrl,
+        recentVideoDate: hit.videoPublishedAt ? hit.videoPublishedAt.split("T")[0] : "",
         recentVideos: [{
           id: hit.videoId,
           title: hit.videoTitle,
