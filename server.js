@@ -1027,36 +1027,43 @@ app.post("/api/extract-email-premium", async (req, res) => {
     return res.status(503).json({ error: "No Apify tokens available", success: false });
   }
 
-  try {
-    console.log(`⚡ Initiating premium reCAPTCHA email unlock for: ${target}`);
-    const client = new ApifyClient({ token });
+  const maxAttempts = Math.max(1, APIFY_API_TOKENS.length);
+  let lastError = null;
 
-    // Actor requires timeout > 300 seconds in run options
-    const run = await client.actor("dataovercoffee/youtube-channel-business-email-scraper").call({
-      channels: [target],
-      verifyEmails: false
-    }, { timeout: 600 });
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const client = getApifyClient();
+      // Actor requires timeout > 300 seconds in run options
+      const run = await client.actor("dataovercoffee/youtube-channel-business-email-scraper").call({
+        channels: [target],
+        verifyEmails: false
+      }, { timeout: 600 });
 
-    const { items } = await client.dataset(run.defaultDatasetId).listItems();
-    const result = items[0] || {};
+      const { items } = await client.dataset(run.defaultDatasetId).listItems();
+      const result = items[0] || {};
 
-    // Extract email regardless of field name (email, businessEmail, emails[], nested objects)
-    let email = result.email || result.businessEmail || result.business_email || (Array.isArray(result.emails) ? result.emails[0] : "");
-    if (!email && Object.keys(result).length > 0) {
-      const jsonMatch = JSON.stringify(result).match(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/);
-      if (jsonMatch) email = jsonMatch[0];
+      // Extract email regardless of field name (email, businessEmail, emails[], nested objects)
+      let email = result.email || result.businessEmail || result.business_email || (Array.isArray(result.emails) ? result.emails[0] : "");
+      if (!email && Object.keys(result).length > 0) {
+        const jsonMatch = JSON.stringify(result).match(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/);
+        if (jsonMatch) email = jsonMatch[0];
+      }
+
+      console.log(`✅ Premium extraction result for ${target}: ${email || "None found"}`);
+      return res.json({ success: true, email: email || null });
+    } catch (err) {
+      lastError = err;
+      const isQuotaError = /limit|quota|402|403|usage/i.test(err.message || "");
+      if (isQuotaError && attempt < maxAttempts) {
+        console.warn(`⚠️ Apify token ${attempt}/${maxAttempts} hit limit (${err.message}), trying next token...`);
+        continue;
+      }
+      break;
     }
-
-    console.log(`✅ Premium extraction result for ${target}: ${email || "None found"}`);
-    res.json({
-      success: !!email,
-      email: email || "",
-      details: result
-    });
-  } catch (err) {
-    console.error("❌ Premium email extraction failed:", err.message);
-    res.status(500).json({ success: false, error: err.message, email: "" });
   }
+
+  console.error(`❌ Premium email extraction failed after trying Apify tokens: ${lastError?.message}`);
+  res.status(500).json({ success: false, error: lastError?.message || "All Apify tokens exhausted" });
 });
 
 // --- Lookalike & Niche Expansion (dataovercoffee/youtube-channel-lookalike-finder) ---
