@@ -1296,16 +1296,19 @@
                 const generalFields = document.getElementById('generalSearchFields');
                 const productFields = document.getElementById('productSearchFields');
                 const acquireFields = document.getElementById('acquireSearchFields');
+                const deadlinkFields = document.getElementById('deadlinkSearchFields');
                 const buttons = {
                     general: document.getElementById('modeGeneralBtn'),
                     product: document.getElementById('modeProductBtn'),
-                    acquire: document.getElementById('modeAcquireBtn')
+                    acquire: document.getElementById('modeAcquireBtn'),
+                    deadlink: document.getElementById('modeDeadlinkBtn')
                 };
                 const searchBtn = document.getElementById('searchBtn');
 
                 generalFields.style.display = mode === 'general' ? 'grid' : 'none';
                 productFields.style.display = mode === 'product' ? 'block' : 'none';
                 if (acquireFields) acquireFields.style.display = mode === 'acquire' ? 'block' : 'none';
+                if (deadlinkFields) deadlinkFields.style.display = mode === 'deadlink' ? 'block' : 'none';
 
                 Object.entries(buttons).forEach(([key, btn]) => {
                     if (!btn) return;
@@ -1320,11 +1323,13 @@
                     searchBtn.textContent = '🚀 Find Creators For My Product / Service';
                 } else if (mode === 'acquire') {
                     searchBtn.textContent = '💰 Find Monetized High-CPM Channels';
+                } else if (mode === 'deadlink') {
+                    searchBtn.textContent = '🔗 Scan Videos for Dead Links & Expired Domains';
                 } else {
                     searchBtn.textContent = '🚀 Start Channel Discovery';
                 }
             }
-
+            
             handleAcquireNicheChange(value) {
                 const customInput = document.getElementById('acquireNicheCustom');
                 const selectEl = document.getElementById('acquireNicheSelect');
@@ -1495,6 +1500,11 @@
                         this.showError('Please enter a High-CPM Niche to search.');
                         return;
                     }
+                } else if (formData.searchMode === 'deadlink') {
+                    if (!formData.niche) {
+                        this.showError('Please enter an Evergreen Keyword / Niche to scan for dead links.');
+                        return;
+                    }
                 } else {
                     if (!formData.niche) {
                         this.showError('Please enter a Niche to search.');
@@ -1508,6 +1518,7 @@
                 this.foundChannels = [];
                 this.activeProductContext = formData.productContext;
                 this.activeAcquisitionContext = formData.acquisitionContext;
+                this.activeDeadLinkContext = formData.deadLinkContext;
                 this.lastSearchNiche = formData.niche || formData.productContext?.name || 'youtube_channels';
   
                 document.getElementById('progressSection').style.display = 'block';
@@ -1527,6 +1538,8 @@
             getFormData() {
                 const isProduct = this.searchMode === 'product';
                 const isAcquire = this.searchMode === 'acquire';
+                const isDeadLink = this.searchMode === 'deadlink';
+
                 const productContext = isProduct ? {
                     name: document.getElementById('productName').value.trim(),
                     category: document.getElementById('productCategory').value,
@@ -1545,6 +1558,7 @@
                         ? (document.getElementById('acquireNicheCustom')?.value.trim() || '')
                         : selectedVal.trim();
                 }
+
                 const acquisitionContext = isAcquire ? {
                     niche: acquireNiche,
                     minMonthlyRevenue: parseInt(document.getElementById('minMonthlyRevenue').value) || 1000,
@@ -1553,25 +1567,74 @@
                     dealGoal: document.getElementById('acquireDealGoal').value || 'both'
                 } : null;
 
+                const deadlinkQuery = isDeadLink ? (document.getElementById('deadlinkQuery')?.value.trim() || '') : '';
+                const deadLinkContext = isDeadLink ? {
+                    query: deadlinkQuery,
+                    minAgeYears: parseInt(document.getElementById('deadlinkMinAge')?.value) || 2,
+                    minViews: parseInt(document.getElementById('deadlinkMinViews')?.value) || 5000,
+                    maxCommentAgeDays: parseInt(document.getElementById('deadlinkMaxCommentAge')?.value) || 90,
+                    replacementOffer: document.getElementById('deadlinkOffer')?.value.trim() || '',
+                    profitSplit: document.getElementById('deadlinkSplit')?.value.trim() || '50/50 profit split'
+                } : null;
+
                 return {
                     searchMode: this.searchMode,
                     productContext,
                     acquisitionContext,
+                    deadLinkContext,
                     niche: isProduct
                         ? (productContext.targetNiches || productContext.name)
-                        : (isAcquire ? acquireNiche : document.getElementById('niche').value.trim()),
+                        : (isAcquire ? acquireNiche : (isDeadLink ? deadlinkQuery : document.getElementById('niche').value.trim())),
                     targetAudience: isProduct
                         ? productContext.buyerPersona
-                        : (isAcquire ? `Monetized long-form YouTube creators in ${acquireNiche}` : document.getElementById('targetAudience').value.trim()),
-                    minSubscribers: parseInt(document.getElementById('minSubscribers').value) || (isAcquire ? 5000 : 5000),
-                    maxSubscribers: parseInt(document.getElementById('maxSubscribers').value) || 500000,
+                        : (isAcquire
+                            ? `Monetized long-form YouTube creators in ${acquireNiche}`
+                            : (isDeadLink ? `Evergreen YouTube creators in ${deadlinkQuery}` : document.getElementById('targetAudience').value.trim())),
+                    minSubscribers: parseInt(document.getElementById('minSubscribers').value) || (isAcquire ? 5000 : 25000),
+                    maxSubscribers: parseInt(document.getElementById('maxSubscribers').value) || 1000000,
                     minEngagement: parseFloat(document.getElementById('minEngagement').value) || 2,
                     channelCount: parseInt(document.getElementById('channelCount').value) || 25
                 };
             }
             
             async performSearch(formData) {
-                // Step 1: Generate search queries (5%)
+                // Fast-path for Mode D: Dead Link / Expired Domain Finder
+                if (formData.searchMode === 'deadlink' && formData.deadLinkContext) {
+                    this.updateProgress(25, 'Scanning older evergreen videos for dead links & expired domains...');
+                    const scanResp = await fetch('/api/scan-dead-links', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            query: formData.niche,
+                            minAgeYears: formData.deadLinkContext.minAgeYears,
+                            minViews: formData.deadLinkContext.minViews,
+                            maxCommentAgeDays: formData.deadLinkContext.maxCommentAgeDays,
+                            channelCount: formData.channelCount
+                        })
+                    });
+                    const scanData = await scanResp.json();
+                    if (!scanData.success || !scanData.channels || scanData.channels.length === 0) {
+                        throw new Error('No active videos with dead links or expired domains found for that query. Try a broader evergreen keyword.');
+                    }
+
+                    const finalChannels = scanData.channels.map(ch => ({
+                        ...ch,
+                        promotedProduct: `Dead Link Swap (${ch.deadLinkInfo?.rootDomain || formData.niche})`
+                    }));
+
+                    this.updateProgress(65, `Generating 6-step dead-link swap outreach for ${finalChannels.length} channels...`);
+                    const channelsWithOutreach = await this.generateOutreachForAll(finalChannels);
+
+                    this.updateProgress(85, 'Extracting creator emails & enriching websites...');
+                    const enrichedChannels = await this.extractEmailsAndEnrich(channelsWithOutreach);
+
+                    this.foundChannels = enrichedChannels;
+                    this.updateProgress(100, `Found ${enrichedChannels.length} channels with dead/expired links!`);
+                    this.displayResults(enrichedChannels);
+                    return;
+                }
+
+                // Step 1: Generate AI search queries
                 this.updateProgress(5, formData.searchMode === 'product'
                     ? `AI inferring buyer niches & queries for "${formData.productContext.name}"...`
                     : 'Generating AI search queries...');
@@ -2484,6 +2547,11 @@
                                 ...this.activeAcquisitionContext,
                                 estMonthlyRevenueRange: channel.estMonthlyRevenueRange || '',
                                 activitySignal: channel.activitySignal || ''
+                            } : null,
+                            deadLinkContext: (this.activeDeadLinkContext && channel.deadLinkInfo) ? {
+                                ...channel.deadLinkInfo,
+                                replacementOffer: this.activeDeadLinkContext.replacementOffer,
+                                profitSplit: this.activeDeadLinkContext.profitSplit
                             } : null
                         })
                     });
