@@ -1634,32 +1634,21 @@
                         }
                     }
 
-                    this.updateProgress(85, 'Extracting creator emails...');
-                    try {
-                        const emailResp = await fetch('/api/extract-emails-bulk', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ channelUrls: finalChannels.map(c => c.url) })
-                        });
-                        if (emailResp.ok) {
-                            const emailData = await emailResp.json();
-                            if (emailData.success && emailData.emails) {
-                                finalChannels.forEach(ch => {
-                                    const found = emailData.emails[ch.url] || emailData.emails[ch.id];
-                                    if (found) {
-                                        ch.email = found;
-                                        ch.emailAvailable = true;
-                                    }
-                                });
-                            }
-                        }
-                    } catch (e) {
-                        console.warn('⚠️ Bulk email extraction skipped:', e.message);
+                    let enrichedChannels = finalChannels;
+                    if (this.apifyAvailable) {
+                        this.updateProgress(82, 'Extracting missing emails from YouTube with Apify...');
+                        enrichedChannels = await this.extractEmailsWithApifyBulk(enrichedChannels);
                     }
 
-                    this.foundChannels = finalChannels;
-                    this.updateProgress(100, `Found ${finalChannels.length} channel(s) with dead/expired links!`);
-                    this.displayResults(finalChannels);
+                    this.updateProgress(92, 'Scanning creator websites for contact info & contact forms...');
+                    enrichedChannels = await this.enrichFromCreatorWebsitesBulk(enrichedChannels);
+
+                    this.foundChannels = enrichedChannels;
+                    this.updateProgress(100, `Found ${enrichedChannels.length} channel(s) with dead/expired links!`);
+
+                    setTimeout(() => {
+                        this.showResults();
+                    }, 500);
                     return;
                 }
 
