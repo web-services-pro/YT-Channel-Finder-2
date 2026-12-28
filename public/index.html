@@ -1634,9 +1634,11 @@
                         }
                     }
 
-                    let enrichedChannels = finalChannels;
+                    this.updateProgress(76, 'Collecting creator websites & social links...');
+                    let enrichedChannels = await this.collectContactInfo(finalChannels);
+
                     if (this.apifyAvailable) {
-                        this.updateProgress(82, 'Extracting missing emails from YouTube with Apify...');
+                        this.updateProgress(84, 'Extracting missing emails from YouTube with Apify...');
                         enrichedChannels = await this.extractEmailsWithApifyBulk(enrichedChannels);
                     }
 
