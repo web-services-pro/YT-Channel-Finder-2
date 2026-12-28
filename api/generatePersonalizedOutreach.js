@@ -196,9 +196,16 @@ ${commentText}`;
   } else if (isDeadLink) {
     const offerName = deadLinkContext.replacementOffer || "a relevant, high-converting replacement resource";
     const splitTerms = deadLinkContext.profitSplit || "a 50/50 profit split";
-    const trafficProof = deadLinkContext.daysSinceLastComment !== null && deadLinkContext.daysSinceLastComment !== undefined
-      ? `viewers are still commenting on it (as recently as ${deadLinkContext.daysSinceLastComment} days ago)`
-      : `it has ${Number(deadLinkContext.videoViews || 0).toLocaleString()} views and still ranks in search`;
+    const daysAgo = deadLinkContext.daysSinceLastComment;
+    let recencyPhrase = "";
+    if (daysAgo !== null && daysAgo !== undefined) {
+      if (daysAgo <= 14) recencyPhrase = `within the last ${Math.max(1, daysAgo)} days`;
+      else if (daysAgo <= 45) recencyPhrase = "within the last month";
+      else recencyPhrase = "within the last couple months";
+    }
+    const trafficProof = recencyPhrase
+      ? `viewers are still actively commenting on this older video (most recent comment was ${recencyPhrase})`
+      : `this older video has ${Number(deadLinkContext.videoViews || 0).toLocaleString()} views and still ranks in search`;
 
     systemPrompt = `You are a helpful YouTube monetization operator specializing in recovering lost revenue from broken or expired description links on older evergreen videos.
 First, determine the channel owner's real name. Second, write a high-trust 6-step cold email sequence alerting "${channelName}" to a dead link on one of their active videos and pitching a zero-work link swap.
@@ -211,7 +218,7 @@ ${universalCopyRules}
 Generate ONE master "subjectLine" for Email 1 (short 2-5 words referencing the broken link on their video; all follow-ups stay inside the same thread):
 1. Email 1 (Helpful Heads-Up & Easy Question - ~55-70 words):
    - Open with "Hey [greetingName],"
-   - Mention you were watching their video "${deadLinkContext.videoTitle}" and noticed ${trafficProof}, but the link in the description (${deadLinkContext.deadUrl}) is currently ${deadLinkContext.isExpired ? "expired/dead" : "broken"}. Ask plainly if they're open to swapping it to a working resource (${offerName}) on ${splitTerms} so those clicks aren't going to waste.
+   - Mention you were watching their video "${deadLinkContext.videoTitle}" and noticed ${trafficProof} (NEVER say "X days later" - always frame it as recent activity on an older video), but the link in the description (${deadLinkContext.deadUrl}) is currently ${deadLinkContext.isExpired ? "expired/dead" : "broken"}. Ask plainly if they're open to swapping it to a working resource (${offerName}) on ${splitTerms} so those clicks aren't going to waste.
 2. Email 2 (Zero-Work 10-Second Swap - ~50-65 words):
    - Open with "Hey [greetingName]," Emphasize this requires zero new filming—literally a 10-second description edit (or pinned comment) on a video they already made. Highlight how ${offerName} helps their viewers solve the exact topic of that video.
 3. Email 3 (Preview / Zero-Risk Offer - ~50-65 words):
