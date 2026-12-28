@@ -7,6 +7,7 @@ import { generatePersonalizedOutreach } from "./api/generatePersonalizedOutreach
 import { ApifyClient } from 'apify-client';
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
+import dns from "dns/promises";
 
 const puppeteer = null; // Replaced by lightweight ytInitialData HTTP extractor + Apify
 
@@ -650,7 +651,8 @@ app.post("/api/outreach", async (req, res) => {
       subscribers,
       engagementRate,
       productContext,
-      acquisitionContext
+      acquisitionContext,
+      deadLinkContext
     } = req.body;
     let comments = Array.isArray(req.body.recentComments) ? req.body.recentComments : [];
     let videoTranscript = "";
@@ -702,6 +704,7 @@ app.post("/api/outreach", async (req, res) => {
       engagementRate: engagementRate || 0,
       productContext: productContext || null,
       acquisitionContext: acquisitionContext || null,
+      deadLinkContext: deadLinkContext || null,
       openaiApiKey: OPENAI_API_KEY
     });
 
@@ -1446,6 +1449,274 @@ app.post("/api/check-monetization-bulk", async (req, res) => {
 
   console.log(`💰 Verified monetization & estimated monthly revenue for ${Object.keys(resultsMap).length} channel(s)`);
   res.json({ success: true, results: resultsMap });
+});
+
+// --- Module 4: Dead Link / Expired Domain Finder ---
+const SHORTENER_HOSTS = new Set(["bit.ly", "tinyurl.com", "geni.us", "goo.gl", "ow.ly", "rb.gy", "t.co", "shorturl.at", "cutt.ly", "rebrand.ly"]);
+const IGNORED_LINK_HOSTS = [
+  "youtube.com", "youtu.be", "instagram.com", "facebook.com", "fb.com", "twitter.com", "x.com",
+  "tiktok.com", "linkedin.com", "pinterest.com", "reddit.com", "discord.gg", "discord.com",
+  "patreon.com", "ko-fi.com", "buymeacoffee.com", "linktr.ee", "beacons.ai", "stan.store",
+  "amazon.com", "amzn.to", "amzn.com", "a.co", "homedepot.com", "lowes.com", "walmart.com",
+  "ebay.com", "etsy.com", "spotify.com", "apple.com", "google.com", "twitch.tv", "vimeo.com"
+];
+
+function getRootDomain(hostname = "") {
+  const parts = hostname.toLowerCase().replace(/^www\./, "").split(".");
+  if (parts.length <= 2) return parts.join(".");
+  const lastTwo = parts.slice(-2).join(".");
+  if (/^(co|com|org|net|gov|edu)\.(uk|au|ca|nz|in|za)$/i.test(lastTwo) && parts.length >= 3) {
+    return parts.slice(-3).join(".");
+  }
+  return lastTwo;
+}
+
+async function resolveShortenerIfNeeded(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (!SHORTENER_HOSTS.has(host)) return rawUrl;
+    const resp = await fetch(rawUrl, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(4000) });
+    const loc = resp.headers.get("location");
+    if (loc && loc.startsWith("http")) return loc;
+    return rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
+async function inspectUrlHealth(rawUrl) {
+  const finalUrl = await resolveShortenerIfNeeded(rawUrl);
+  let parsed;
+  try {
+    parsed = new URL(finalUrl);
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  if (IGNORED_LINK_HOSTS.some(d => host === d || host.endsWith("." + d))) {
+    return null;
+  }
+  const rootDomain = getRootDomain(host);
+
+  // 1. DNS check
+  let dnsAlive = true;
+  try {
+    await dns.resolve(host);
+  } catch (err) {
+    if (err.code === "ENOTFOUND" || err.code === "EAI_NONAME" || err.code === "ENODATA") {
+      dnsAlive = false;
+    }
+  }
+
+  if (!dnsAlive) {
+    // Check free OpenRDAP redirector to see if root domain is unregistered/expired
+    let isExpired = false;
+    try {
+      const rdapResp = await fetch(`https://www.rdap.net/domain/${rootDomain}`, { signal: AbortSignal.timeout(4000) });
+      if (rdapResp.status === 404) isExpired = true;
+    } catch {
+      // RDAP timeout -> still flag as dead DNS
+    }
+    return {
+      url: finalUrl,
+      rootDomain,
+      isExpired,
+      statusLabel: isExpired ? "Expired Domain (Available)" : "Dead Domain (DNS Error)"
+    };
+  }
+
+  // 2. HTTP liveness check
+  try {
+    const resp = await fetch(finalUrl, {
+      method: "GET",
+      redirect: "follow",
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (resp.status === 404 || resp.status === 410 || resp.status >= 500) {
+      return {
+        url: finalUrl,
+        rootDomain,
+        isExpired: false,
+        statusLabel: `Broken Link (HTTP ${resp.status})`
+      };
+    }
+  } catch {
+    return {
+      url: finalUrl,
+      rootDomain,
+      isExpired: false,
+      statusLabel: "Unreachable / Timed Out"
+    };
+  }
+
+  return null; // Link is live
+}
+
+app.post("/api/scan-dead-links", async (req, res) => {
+  const {
+    query = "",
+    minAgeYears = 2,
+    maxAgeYears = 8,
+    minViews = 5000,
+    maxCommentAgeDays = 90,
+    channelCount = 15
+  } = req.body;
+
+  if (!query.trim()) {
+    return res.status(400).json({ success: false, error: "Search keyword/niche is required." });
+  }
+  if (!YOUTUBE_API_KEYS || YOUTUBE_API_KEYS.length === 0) {
+    return res.status(500).json({ success: false, error: "No YouTube API keys configured." });
+  }
+
+  const pickKey = () => YOUTUBE_API_KEYS[Math.floor(Math.random() * YOUTUBE_API_KEYS.length)];
+
+  try {
+    const now = new Date();
+    const publishedBefore = new Date(now.getFullYear() - Math.max(1, Number(minAgeYears) || 2), now.getMonth(), now.getDate()).toISOString();
+    const publishedAfter = new Date(now.getFullYear() - Math.max(3, Number(maxAgeYears) || 8), now.getMonth(), now.getDate()).toISOString();
+
+    // Step 1: Search older evergreen videos still ranking in search
+    const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=id&type=video&order=relevance&maxResults=50&q=${encodeURIComponent(query)}&publishedBefore=${encodeURIComponent(publishedBefore)}&publishedAfter=${encodeURIComponent(publishedAfter)}&key=${pickKey()}`;
+    const searchResp = await fetch(searchUrl);
+    if (!searchResp.ok) throw new Error(`YouTube search.list failed (${searchResp.status})`);
+    const searchData = await searchResp.json();
+    const videoIds = (searchData.items || []).map(i => i.id?.videoId).filter(Boolean);
+
+    if (videoIds.length === 0) {
+      return res.json({ success: true, channels: [] });
+    }
+
+    // Step 2: Batch-fetch full descriptions & view counts (1 quota unit)
+    const videosResp = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${videoIds.join(",")}&key=${pickKey()}`);
+    if (!videosResp.ok) throw new Error(`YouTube videos.list failed (${videosResp.status})`);
+    const videosData = await videosResp.json();
+
+    const candidateVideos = (videosData.items || []).filter(v => parseInt(v.statistics?.viewCount || "0", 10) >= (Number(minViews) || 5000));
+
+    // Step 3: Extract outbound links & check health (capped concurrency)
+    const urlRegex = /https?:\/\/[^\s<>"')\]]+/gi;
+    const hitsByChannel = new Map();
+    const urlHealthCache = new Map();
+
+    for (const v of candidateVideos) {
+      if (hitsByChannel.size >= (Number(channelCount) || 15) * 2) break;
+      const desc = v.snippet?.description || "";
+      const rawUrls = [...new Set((desc.match(urlRegex) || []).map(u => u.replace(/[.,;!?]+$/, "")))].slice(0, 6);
+      if (rawUrls.length === 0) continue;
+
+      const checks = await Promise.all(rawUrls.map(async (u) => {
+        if (urlHealthCache.has(u)) return urlHealthCache.get(u);
+        const result = await inspectUrlHealth(u);
+        urlHealthCache.set(u, result);
+        return result;
+      }));
+
+      const deadLink = checks.find(Boolean);
+      if (deadLink && !hitsByChannel.has(v.snippet.channelId)) {
+        hitsByChannel.set(v.snippet.channelId, {
+          videoId: v.id,
+          videoTitle: v.snippet.title,
+          videoUrl: `https://www.youtube.com/watch?v=${v.id}`,
+          videoViews: parseInt(v.statistics?.viewCount || "0", 10),
+          videoPublishedAt: v.snippet.publishedAt,
+          videoDescription: desc,
+          deadLink
+        });
+      }
+    }
+
+    if (hitsByChannel.size === 0) {
+      return res.json({ success: true, channels: [] });
+    }
+
+    // Step 4: Verify active traffic via recent comments (1 unit per hit)
+    const hitEntries = Array.from(hitsByChannel.entries());
+    await Promise.all(hitEntries.map(async ([chId, hit]) => {
+      try {
+        const cResp = await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${hit.videoId}&order=time&maxResults=3&key=${pickKey()}`);
+        if (cResp.ok) {
+          const cData = await cResp.json();
+          const latest = cData.items?.[0]?.snippet?.topLevelComment?.snippet;
+          if (latest?.publishedAt) {
+            const daysAgo = Math.max(0, Math.round((Date.now() - new Date(latest.publishedAt).getTime()) / (1000 * 60 * 60 * 24)));
+            hit.daysSinceLastComment = daysAgo;
+            hit.latestCommentDate = latest.publishedAt.split("T")[0];
+            hit.recentComments = (cData.items || []).map(it => it.snippet?.topLevelComment?.snippet?.textDisplay || "").filter(Boolean);
+          }
+        }
+      } catch {
+        // Comments disabled or unavailable
+      }
+    }));
+
+    // Prioritize videos with recent comments within maxCommentAgeDays
+    const activeEntries = hitEntries
+      .filter(([, h]) => h.daysSinceLastComment === undefined || h.daysSinceLastComment <= (Number(maxCommentAgeDays) || 90))
+      .slice(0, Number(channelCount) || 15);
+    const finalEntries = activeEntries.length > 0 ? activeEntries : hitEntries.slice(0, Number(channelCount) || 15);
+
+    // Step 5: Fetch channel metadata in 1 batch
+    const channelIds = finalEntries.map(([id]) => id);
+    const chResp = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${channelIds.join(",")}&key=${pickKey()}`);
+    const chData = chResp.ok ? await chResp.json() : { items: [] };
+    const chMap = new Map((chData.items || []).map(c => [c.id, c]));
+
+    const channels = finalEntries.map(([chId, hit]) => {
+      const c = chMap.get(chId);
+      const subs = parseInt(c?.statistics?.subscriberCount || "0", 10);
+      const totalViews = parseInt(c?.statistics?.viewCount || "0", 10);
+      const videoCount = Math.max(1, parseInt(c?.statistics?.videoCount || "1", 10));
+      const avgViews = totalViews / videoCount;
+      const engagementRate = subs > 0 ? Number(((avgViews / subs) * 100).toFixed(2)) : 0;
+
+      const trafficNote = hit.daysSinceLastComment !== undefined
+        ? `Active Traffic (comment ${hit.daysSinceLastComment}d ago)`
+        : `${hit.videoViews.toLocaleString()} views`;
+
+      return {
+        id: chId,
+        name: c?.snippet?.title || "Unknown Channel",
+        handle: c?.snippet?.customUrl || "",
+        url: `https://youtube.com/channel/${chId}`,
+        description: c?.snippet?.description || "",
+        subscribers: subs,
+        engagementRate,
+        audienceMatch: hit.deadLink.isExpired ? "Very High" : "High",
+        audienceMatchReason: `${hit.deadLink.statusLabel}: ${hit.deadLink.rootDomain} | ${trafficNote}`,
+        monetization: `${hit.deadLink.isExpired ? "🔴 Expired Domain" : "🟠 Broken Link"}: ${hit.deadLink.url} | ${trafficNote}`,
+        recentVideos: [{
+          id: hit.videoId,
+          title: hit.videoTitle,
+          url: hit.videoUrl,
+          publishedAt: hit.videoPublishedAt,
+          description: hit.videoDescription
+        }],
+        recentComments: hit.recentComments || [],
+        deadLinkInfo: {
+          deadUrl: hit.deadLink.url,
+          rootDomain: hit.deadLink.rootDomain,
+          isExpired: hit.deadLink.isExpired,
+          statusLabel: hit.deadLink.statusLabel,
+          videoTitle: hit.videoTitle,
+          videoUrl: hit.videoUrl,
+          videoViews: hit.videoViews,
+          latestCommentDate: hit.latestCommentDate || "",
+          daysSinceLastComment: hit.daysSinceLastComment ?? null,
+          waybackUrl: `https://web.archive.org/web/*/${hit.deadLink.rootDomain}`
+        }
+      };
+    });
+
+    console.log(`🔗 Dead Link scan for "${query}" found ${channels.length} channel(s) with dead/expired links`);
+    res.json({ success: true, channels });
+  } catch (err) {
+    console.error("❌ /api/scan-dead-links error:", err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // --- Supabase Cross-Device Sync Endpoints ---
