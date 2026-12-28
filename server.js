@@ -33,6 +33,36 @@ function getNextApifyToken() {
   return APIFY_API_TOKENS[currentApifyTokenIndex];
 }
 
+// Shared Apify runner that automatically rotates past maxed-out / quota-limited tokens
+async function runApifyActorWithFailover(actorId, input, options = {}) {
+  if (APIFY_API_TOKENS.length === 0) {
+    throw new Error("No Apify tokens available");
+  }
+
+  const maxAttempts = APIFY_API_TOKENS.length;
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const token = getNextApifyToken();
+    try {
+      const client = new ApifyClient({ token });
+      const run = await client.actor(actorId).call(input, options);
+      const { items } = await client.dataset(run.defaultDatasetId).listItems();
+      return { items, run };
+    } catch (err) {
+      lastError = err;
+      const isQuotaError = /limit|quota|402|403|401|usage/i.test(err.message || "");
+      if (isQuotaError && attempt < maxAttempts) {
+        console.warn(`⚠️ [${actorId}] Apify token ${attempt}/${maxAttempts} hit limit (${err.message}), trying next token...`);
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError || new Error("All Apify tokens exhausted");
+}
+
 const SUPABASE_URL = process.env.SUPABASE_URL || '';
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '';
 const supabase = (SUPABASE_URL && SUPABASE_KEY)
@@ -920,18 +950,18 @@ Return valid JSON with an "evaluations" object mapping channel ID to match level
 });
 
 // --- Helper: Scrape comments for outreach using streamers/youtube-comments-scraper ---
-async function scrapeVideoCommentsWithApify(videoUrl, maxComments = 15) {
-  const token = getNextApifyToken();
-  if (!token) return [];
+async function scrapeVideoCommentsWithApify(videoUrl, maxComments = 25) {
+  if (APIFY_API_TOKENS.length === 0) return [];
 
   try {
-    const client = new ApifyClient({ token });
-    const run = await client.actor("streamers/youtube-comments-scraper").call({
-      startUrls: [{ url: videoUrl }],
-      maxComments: maxComments
-    }, { timeout: 60 });
-
-    const { items } = await client.dataset(run.defaultDatasetId).listItems();
+    const { items } = await runApifyActorWithFailover(
+      "streamers/youtube-comments-scraper",
+      {
+        startUrls: [{ url: videoUrl }],
+        maxComments: maxComments
+      },
+      { timeout: 60 }
+    );
     return items
       .map(item => item.textDisplay || item.text || item.comment || item.content || "")
       .filter(Boolean)
@@ -950,21 +980,20 @@ app.post("/api/extract-emails-bulk", async (req, res) => {
     return res.status(400).json({ error: "No channel URLs provided" });
   }
 
-  const token = getNextApifyToken();
-  if (!token) {
+  if (APIFY_API_TOKENS.length === 0) {
     return res.status(503).json({ error: "No Apify tokens available", success: false, results: {} });
   }
 
-  const client = new ApifyClient({ token });
   console.log(`🚀 Starting Apify bulk email extraction for ${channelUrls.length} channels...`);
 
   try {
     // Primary: exporter24/youtube-email-bulk-scraper (fast, reliable for batches <= 30)
-    const run = await client.actor("exporter24/youtube-email-bulk-scraper").call({
-      urls: channelUrls.map(url => ({ url }))
-    }, { timeout: 180 });
+    const { items } = await runApifyActorWithFailover(
+      "exporter24/youtube-email-bulk-scraper",
+      { urls: channelUrls.map(url => ({ url })) },
+      { timeout: 180 }
+    );
 
-    const { items } = await client.dataset(run.defaultDatasetId).listItems();
     const resultsMap = {};
     let totalEmailsFound = 0;
 
@@ -987,11 +1016,11 @@ app.post("/api/extract-emails-bulk", async (req, res) => {
 
     // Fallback: apidojo/youtube-channel-information-scraper
     try {
-      const fallbackRun = await client.actor("apidojo/youtube-channel-information-scraper").call({
-        startUrls: channelUrls.map(url => ({ url }))
-      }, { timeout: 180 });
-
-      const { items } = await client.dataset(fallbackRun.defaultDatasetId).listItems();
+      const { items } = await runApifyActorWithFailover(
+        "apidojo/youtube-channel-information-scraper",
+        { startUrls: channelUrls.map(url => ({ url })) },
+        { timeout: 180 }
+      );
       const resultsMap = {};
 
       items.forEach(item => {
@@ -1075,23 +1104,22 @@ app.post("/api/channel-lookalikes", async (req, res) => {
     return res.status(400).json({ error: "Missing seedChannelUrl or seedChannelId" });
   }
 
-  const token = getNextApifyToken();
-  if (!token) {
+  if (APIFY_API_TOKENS.length === 0) {
     return res.status(503).json({ error: "No Apify tokens available", success: false });
   }
 
   try {
     console.log(`🔍 Finding lookalike channels for seed: ${seed}`);
-    const client = new ApifyClient({ token });
-
     // Actor requires timeout > 300 seconds in run options
-    const run = await client.actor("dataovercoffee/youtube-channel-lookalike-finder").call({
-      seed_channel_ids: [seed],
-      limit: Math.min(limit, 15)
-    }, { timeout: 600 });
+    const { items } = await runApifyActorWithFailover(
+      "dataovercoffee/youtube-channel-lookalike-finder",
+      {
+        seed_channel_ids: [seed],
+        limit: Math.min(limit, 15)
+      },
+      { timeout: 600 }
+    );
     
-    const { items } = await client.dataset(run.defaultDatasetId).listItems();
-
     const normalizedChannels = items.map(item => ({
       id: item.channel_id || item.id || "",
       name: item.channel_name || item.name || item.title || "Lookalike Channel",
@@ -1242,21 +1270,20 @@ app.post("/api/enrich-websites-bulk", async (req, res) => {
   }));
 
   // Layer 2: Apify vdrmota/contact-info-scraper for JS-rendered, Cloudflare, or Linktree sites
-  const token = getNextApifyToken();
-  if (token && unresolvedForApify.length > 0) {
+  if (APIFY_API_TOKENS.length > 0 && unresolvedForApify.length > 0) {
     try {
       console.log(`🕷️ Running Apify vdrmota/contact-info-scraper on ${unresolvedForApify.length} unresolved website(s)...`);
-      const client = new ApifyClient({ token });
-
-      const run = await client.actor("vdrmota/contact-info-scraper").call({
-        startUrls: unresolvedForApify.map(t => ({ url: t.websiteUrl })),
-        maxDepth: 2,
-        maxRequestsPerStartUrl: 8,
-        sameDomain: true,
-        mergeContacts: true
-      }, { timeout: 180 });
-
-      const { items } = await client.dataset(run.defaultDatasetId).listItems();
+      const { items } = await runApifyActorWithFailover(
+        "vdrmota/contact-info-scraper",
+        {
+          startUrls: unresolvedForApify.map(t => ({ url: t.websiteUrl })),
+          maxDepth: 2,
+          maxRequestsPerStartUrl: 8,
+          sameDomain: true,
+          mergeContacts: true
+        },
+        { timeout: 180 }
+      );
 
       for (const item of items) {
         const startUrl = (item.originalStartUrl || item.url || "").toLowerCase().replace(/\/$/, "");
