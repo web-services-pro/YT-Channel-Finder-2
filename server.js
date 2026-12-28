@@ -1622,6 +1622,8 @@ app.post("/api/scan-dead-links", async (req, res) => {
           videoTitle: v.snippet.title,
           videoUrl: `https://www.youtube.com/watch?v=${v.id}`,
           videoViews: parseInt(v.statistics?.viewCount || "0", 10),
+          videoLikes: parseInt(v.statistics?.likeCount || "0", 10),
+          videoComments: parseInt(v.statistics?.commentCount || "0", 10),
           videoPublishedAt: v.snippet.publishedAt,
           videoDescription: desc,
           deadLink
@@ -1668,10 +1670,10 @@ app.post("/api/scan-dead-links", async (req, res) => {
     const channels = finalEntries.map(([chId, hit]) => {
       const c = chMap.get(chId);
       const subs = parseInt(c?.statistics?.subscriberCount || "0", 10);
-      const totalViews = parseInt(c?.statistics?.viewCount || "0", 10);
-      const videoCount = Math.max(1, parseInt(c?.statistics?.videoCount || "1", 10));
-      const avgViews = totalViews / videoCount;
-      const engagementRate = subs > 0 ? Number(((avgViews / subs) * 100).toFixed(2)) : 0;
+      const interactions = (hit.videoLikes || 0) + (hit.videoComments || 0);
+      const engagementRate = hit.videoViews > 0
+        ? Number(((interactions / hit.videoViews) * 100).toFixed(2))
+        : 0;
 
       const trafficNote = hit.daysSinceLastComment !== undefined
         ? `Active Traffic (comment ${hit.daysSinceLastComment}d ago)`
