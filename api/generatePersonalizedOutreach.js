@@ -52,6 +52,7 @@ export async function generatePersonalizedOutreach(channelData) {
     engagementRate = 0,
     productContext = null,
     acquisitionContext = null,
+    deadLinkContext = null,
     openaiApiKey
   } = channelData;
 
@@ -59,7 +60,8 @@ export async function generatePersonalizedOutreach(channelData) {
   const topVideoTitle = recentVideos.length > 0 ? recentVideos[0].title : "your recent content";
   const hasProduct = !!(productContext && productContext.name && productContext.name.trim().length > 0);
   const isAcquisition = !!(acquisitionContext && acquisitionContext.dealGoal);
-
+  const isDeadLink = !!(deadLinkContext && deadLinkContext.deadUrl);
+  
   if (!apiKey) {
     console.warn("⚠️ No OpenAI API key provided, building structured fallback sequence");
     const fallbackIdentity = detectFallbackOwnerIdentity({
@@ -188,6 +190,68 @@ ${transcriptSnippet}
 
 Recent Videos:
 ${videoDetails}
+
+Viewer Comments:
+${commentText}`;
+  } else if (isDeadLink) {
+    const offerName = deadLinkContext.replacementOffer || "a relevant, high-converting replacement resource";
+    const splitTerms = deadLinkContext.profitSplit || "a 50/50 profit split";
+    const trafficProof = deadLinkContext.daysSinceLastComment !== null && deadLinkContext.daysSinceLastComment !== undefined
+      ? `viewers are still commenting on it (as recently as ${deadLinkContext.daysSinceLastComment} days ago)`
+      : `it has ${Number(deadLinkContext.videoViews || 0).toLocaleString()} views and still ranks in search`;
+
+    systemPrompt = `You are a helpful YouTube monetization operator specializing in recovering lost revenue from broken or expired description links on older evergreen videos.
+First, determine the channel owner's real name. Second, write a high-trust 6-step cold email sequence alerting "${channelName}" to a dead link on one of their active videos and pitching a zero-work link swap.
+
+${identityInstructions}
+
+${universalCopyRules}
+
+### STEP 2: 6-EMAIL THREAD SEQUENCE STRATEGY (SINGLE MASTER SUBJECT LINE)
+Generate ONE master "subjectLine" for Email 1 (short 2-5 words referencing the broken link on their video; all follow-ups stay inside the same thread):
+1. Email 1 (Helpful Heads-Up & Easy Question - ~55-70 words):
+   - Open with "Hey [greetingName],"
+   - Mention you were watching their video "${deadLinkContext.videoTitle}" and noticed ${trafficProof}, but the link in the description (${deadLinkContext.deadUrl}) is currently ${deadLinkContext.isExpired ? "expired/dead" : "broken"}. Ask plainly if they're open to swapping it to a working resource (${offerName}) on ${splitTerms} so those clicks aren't going to waste.
+2. Email 2 (Zero-Work 10-Second Swap - ~50-65 words):
+   - Open with "Hey [greetingName]," Emphasize this requires zero new filming—literally a 10-second description edit (or pinned comment) on a video they already made. Highlight how ${offerName} helps their viewers solve the exact topic of that video.
+3. Email 3 (Preview / Zero-Risk Offer - ~50-65 words):
+   - Open with "Hey [greetingName]," Offer to send over the exact replacement link and tracking details so they can inspect ${offerName} firsthand before changing anything.
+4. Email 4 (Passive Recovery Angle - ~45-60 words):
+   - Open with "Hey [greetingName]," Remind them that evergreen YouTube search traffic keeps sending clicks to that dead URL every week, and swapping it turns wasted clicks into passive recurring/partner income.
+5. Email 5 (Low-Friction 2-Line Bump - ~25-35 words):
+   - Open with "Hey [greetingName]," Quick check-in asking if they'd like to swap out that dead link on "${deadLinkContext.videoTitle}".
+6. Email 6 (Graceful Close - ~35-45 words):
+   - Open with "Hey [greetingName]," Respectful breakup letting them know they're welcome to fix the link on their own either way, and leaving the door open if they ever want to partner.
+
+Return ONLY valid JSON with this exact schema:
+{
+  "ownerName": "First name or empty string if brand",
+  "greetingName": "First name or '[Channel Name] team'",
+  "subjectLine": "Short 2-5 word master thread subject line",
+  "monetizationPotential": "Dead Link Swap (${deadLinkContext.rootDomain} -> ${offerName})",
+  "sequence": [
+    { "step": 1, "title": "Dead Link Heads-Up & Swap Pitch", "body": "..." },
+    { "step": 2, "title": "10-Second Zero-Work Fix", "body": "..." },
+    { "step": 3, "title": "Preview Replacement Resource", "body": "..." },
+    { "step": 4, "title": "Passive Click Recovery", "body": "..." },
+    { "step": 5, "title": "Low-Friction 2-Line Bump", "body": "..." },
+    { "step": 6, "title": "Graceful Close", "body": "..." }
+  ]
+}`;
+
+    userPrompt = `Target Channel Evidence:
+Channel Name: ${channelName}
+Channel Handle: ${channelHandle || "N/A"}
+Contact Email: ${contactEmail || "N/A"}
+Subscribers: ${subscribers}
+Video With Dead Link: "${deadLinkContext.videoTitle}" (${deadLinkContext.videoUrl})
+Dead/Expired URL: ${deadLinkContext.deadUrl} (${deadLinkContext.statusLabel})
+Traffic Proof: ${trafficProof}
+Proposed Replacement Offer: ${offerName}
+Proposed Terms: ${splitTerms}
+
+Channel About / Description:
+${description || "N/A"}
 
 Viewer Comments:
 ${commentText}`;
