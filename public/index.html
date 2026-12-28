@@ -385,6 +385,10 @@
                             style="padding: 10px 22px; border-radius: 10px; border: none; background: transparent; color: #4a5568; font-weight: 600; font-size: 0.9rem; cursor: pointer;">
                             💰 Acquire / High-CPM Finder
                         </button>
+                        <button type="button" id="modeDeadlinkBtn" onclick="window.finderApp.setSearchMode('deadlink')"
+                            style="padding: 10px 22px; border-radius: 10px; border: none; background: transparent; color: #4a5568; font-weight: 600; font-size: 0.9rem; cursor: pointer;">
+                            🔗 Dead Link / Expired Domain
+                        </button>
                     </div>
                 </div>
 
@@ -534,6 +538,40 @@
                         </div>
                     </div>
 
+                    <!-- MODE D: DEAD LINK / EXPIRED DOMAIN FINDER -->
+                    <div id="deadlinkSearchFields" style="display: none; background: white; border: 2px solid #cbd5e0; border-radius: 14px; padding: 24px; margin-bottom: 25px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="margin-bottom: 18px; border-bottom: 1px solid #edf2f7; padding-bottom: 14px;">
+                            <h3 style="margin: 0; color: #2d3748; font-size: 1.15rem;">🔗 Dead Link &amp; Expired Domain Finder</h3>
+                            <span style="font-size: 0.85rem; color: #718096;">Finds older evergreen videos still getting traffic with broken links or expired domains in their description, then writes a zero-work link-swap pitch.</span>
+                        </div>
+                        <div class="form-grid" style="margin-bottom: 0;">
+                            <div class="form-group">
+                                <label for="deadlinkQuery">Evergreen Keyword / Niche *</label>
+                                <input type="text" id="deadlinkQuery" placeholder="e.g., roof cost calculator, how to fix ice dam, best landscaping tools">
+                            </div>
+                            <div class="form-group">
+                                <label for="deadlinkMinAge">Min Video Age (Years)</label>
+                                <input type="number" id="deadlinkMinAge" value="2" min="1" max="10">
+                            </div>
+                            <div class="form-group">
+                                <label for="deadlinkMinViews">Min Video Views</label>
+                                <input type="number" id="deadlinkMinViews" value="5000" min="500" step="500">
+                            </div>
+                            <div class="form-group">
+                                <label for="deadlinkMaxCommentAge">Max Days Since Last Comment</label>
+                                <input type="number" id="deadlinkMaxCommentAge" value="90" min="7" max="365">
+                            </div>
+                            <div class="form-group">
+                                <label for="deadlinkOffer">Replacement Offer / Product</label>
+                                <input type="text" id="deadlinkOffer" placeholder="e.g., Ice Dam Prevention Guide / SaaS Tool">
+                            </div>
+                            <div class="form-group">
+                                <label for="deadlinkSplit">Profit Split / Deal Pitch</label>
+                                <input type="text" id="deadlinkSplit" value="50/50 profit split" placeholder="e.g., 50/50 profit split or $500 flat fee">
+                            </div>
+                        </div>
+                    </div>
+                    
                     <!-- SHARED FILTERS (Subscribers, Engagement, Count) -->
                     <div class="form-grid">
                         <div class="form-group">
